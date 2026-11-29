@@ -2599,7 +2599,7 @@
 
                 <div id="protected-video-wrapper" class="relative aspect-video bg-black select-none">
                   ${activeVideo ? `
-                    <iframe id="lesson-video-iframe" data-video-player="lesson-video-iframe" src="${formatEmbedUrl(activeVideo.url)}" class="w-full h-full border-0" tabindex="-1" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+                    <iframe id="lesson-video-iframe" data-video-player="lesson-video-iframe" src="${formatEmbedUrl(activeVideo.url)}" class="w-full h-full border-0" tabindex="-1" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
                     <div class="video-shield ${isGoogleDriveUrl(activeVideo.url) ? 'video-shield-drive' : ''}" aria-hidden="true" title="Video được bảo vệ; sử dụng thanh điều khiển bên dưới để xem bài giảng."></div>
                   ` : `
                     <div class="w-full h-full flex items-center justify-center text-slate-400 text-sm">Bài học này chưa được gắn video bài giảng.</div>
@@ -2709,40 +2709,32 @@
       return /(^|\.)drive\.google\.com|docs\.google\.com/i.test(String(url || ''));
     }
 
-    // Chuẩn hóa nhiều kiểu link YouTube về một video ID duy nhất.
-    // Các tham số list/RD/start_radio được bỏ qua có chủ đích: mỗi video bài giảng
-    // trong EduMaster là một mục riêng, không để YouTube tự chuyển sang Radio/Mix.
-    function getYoutubeVideoId(rawUrl) {
-      try {
-        const parsed = new URL(String(rawUrl || '').trim(), location.href);
-        const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
-        if (host === 'youtu.be') {
-          return (parsed.pathname.split('/').filter(Boolean)[0] || '').match(/^[a-zA-Z0-9_-]{11}$/)?.[0] || '';
-        }
-        if (!/(^|\.)youtube(?:-nocookie)?\.com$/i.test(host)) return '';
-        const path = parsed.pathname.split('/').filter(Boolean);
-        let id = '';
-        if (parsed.pathname === '/watch') id = parsed.searchParams.get('v') || '';
-        else if (['embed', 'shorts', 'live', 'v'].includes(path[0])) id = path[1] || '';
-        return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : '';
-      } catch (e) { return ''; }
-    }
-
     function formatEmbedUrl(url) {
       if (!url) return '';
-      const raw = String(url).trim();
-      const videoId = getYoutubeVideoId(raw);
-      if (videoId) {
-        const embed = new URL(`https://www.youtube.com/embed/${videoId}`);
-        embed.searchParams.set('enablejsapi', '1');
-        embed.searchParams.set('origin', location.origin);
-        embed.searchParams.set('playsinline', '1');
-        embed.searchParams.set('rel', '0');
-        embed.searchParams.set('controls', '0');
-        return embed.toString();
+      let embedUrl = String(url).trim();
+      if (embedUrl.includes('youtube.com/watch?v=')) {
+        const vid = embedUrl.split('v=')[1].split('&')[0];
+        embedUrl = `https://www.youtube.com/embed/${vid}`;
+      } else if (embedUrl.includes('youtu.be/')) {
+        const vid = embedUrl.split('youtu.be/')[1].split('?')[0];
+        embedUrl = `https://www.youtube.com/embed/${vid}`;
       }
-      if (/drive\.google\.com\/file\/d\//i.test(raw)) return raw.replace('/view', '/preview');
-      return raw;
+      if (/youtube\.com\/embed\//i.test(embedUrl)) {
+        try {
+          const parsed = new URL(embedUrl, location.href);
+          parsed.searchParams.set('enablejsapi', '1');
+          parsed.searchParams.set('origin', location.origin);
+          parsed.searchParams.set('playsinline', '1');
+          parsed.searchParams.set('rel', '0');
+          parsed.searchParams.set('widget_referrer', location.href.split('#')[0]);
+          return parsed.toString();
+        } catch (e) {
+          const join = embedUrl.includes('?') ? '&' : '?';
+          return `${embedUrl}${join}enablejsapi=1&origin=${encodeURIComponent(location.origin)}&playsinline=1&rel=0`;
+        }
+      }
+      if (embedUrl.includes('drive.google.com/file/d/')) return embedUrl.replace('/view', '/preview');
+      return embedUrl;
     }
 
     function renderVideoControlBar(playerId, showNoteButton = false) {
@@ -2778,9 +2770,15 @@
       pendingYoutubePlayers.delete(playerId);
       const iframe = document.getElementById(playerId);
       const hint = document.getElementById(`${playerId}-provider-hint`);
-      // Tuyệt đối không gán lại iframe.src tại đây. Việc đổi src sẽ tải lại video,
-      // làm video đang phát bị dừng rồi kết nối lại (đúng biểu hiện lỗi C).
-      // Giữ nguyên phiên phát hiện tại; chỉ chuyển trạng thái giao diện điều khiển.
+      // Bật lại bộ điều khiển gốc của YouTube (API có thể đã tạo player với controls=0).
+      if (iframe) {
+        try {
+          const nativeUrl = new URL(iframe.src, location.href);
+          nativeUrl.searchParams.set('controls', '1');
+          nativeUrl.searchParams.set('enablejsapi', '0');
+          iframe.src = nativeUrl.toString();
+        } catch (e) {}
+      }
       const wrapper = iframe?.closest('#protected-video-wrapper') || iframe?.parentElement;
       const shield = wrapper?.querySelector('.video-shield');
       if (shield) shield.style.pointerEvents = 'none';
