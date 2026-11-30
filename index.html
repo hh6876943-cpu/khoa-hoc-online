@@ -393,7 +393,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
     import { getAnalytics } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-analytics.js";
-    import { getDatabase, ref, set, onValue, get } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+    import { getDatabase, ref, set, onValue, get, remove } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
     import { getAuth, GoogleAuthProvider, signInWithPopup, sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 
     // Cấu hình Firebase chính xác theo yêu cầu
@@ -418,6 +418,8 @@
     const rtdb = getDatabase(app);
     const auth = getAuth(app);
     const dbRef = ref(rtdb, 'edumaster_db_v2026');
+    // Kho lịch sử tách biệt với dữ liệu vận hành để tránh restore nhầm nhánh chính.
+    const recoveryVersionsRef = ref(rtdb, 'edumaster_recovery_v1/versions');
 
     /* =========================================================================
        1. CƠ SỞ DỮ LIỆU MẶC ĐỊNH (KHÓA HỌC 4 CẤP, ĐƠN HÀNG CRUD, PHÒNG LIVE 3 TRẠNG THÁI)
@@ -935,11 +937,26 @@
       return merged;
     }
 
-    let DB = normalizeDB(JSON.parse(localStorage.getItem(DB_KEY)));
+    // Đọc cache an toàn; dữ liệu Firebase sẽ là nguồn chính sau khi khởi tạo xong.
+    let cachedDatabase = null;
+    try {
+      const cachedRaw = localStorage.getItem(DB_KEY);
+      cachedDatabase = cachedRaw ? normalizeDB(JSON.parse(cachedRaw)) : null;
+    } catch (err) {
+      console.warn('Không đọc được dữ liệu EduMaster trong localStorage:', err);
+    }
+    let DB = cachedDatabase || cloneDefaultDB();
     let currentUser = null;
     let activeCharts = [];
     let countdownInterval = null;
     let isRemoteSyncing = false;
+    let firebaseReady = false;
+    let firebaseWriteQueue = Promise.resolve();
+    let firebaseUnsubscribe = null;
+    let lastCommittedDB = null;
+    let recoveryBackupTimer = null;
+    const RECOVERY_KEEP_LIMIT = 20;
+    const AUTO_BACKUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
     let currentVideoState = {
       bigId: null,
@@ -973,57 +990,251 @@
     let activeExamSession = null;
     let revealedStudentPasswords = {};
 
-    // Lưu đồng thời vào localStorage và Firebase Realtime Database
-    function saveDB() {
-      localStorage.setItem(DB_KEY, JSON.stringify(DB));
-      if (!isRemoteSyncing) {
-        set(dbRef, DB).then(() => {
-          const statusEl = document.getElementById('firebase-status-text');
-          if (statusEl) {
-            statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Đã đồng bộ Firebase Realtime Database`;
-          }
-        }).catch(err => {
-          console.warn("Firebase RTDB write warning:", err.message);
-          const statusEl = document.getElementById('firebase-status-text');
-          if (statusEl) {
-            statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Đang lưu cục bộ (Kiểm tra quyền Firebase RTDB)`;
-          }
-        });
+    function setFirebaseStatus(message, state = 'pending') {
+      const statusEl = document.getElementById('firebase-status-text');
+      if (!statusEl) return;
+      const styles = {
+        success: ['bg-emerald-500', 'text-emerald-600 dark:text-emerald-400'],
+        error: ['bg-rose-500', 'text-rose-600 dark:text-rose-400'],
+        pending: ['bg-amber-500', 'text-amber-600 dark:text-amber-400']
+      };
+      const [dot, color] = styles[state] || styles.pending;
+      statusEl.className = `inline-flex items-center gap-1.5 font-semibold ${color}`;
+      statusEl.innerHTML = `<span class="w-2 h-2 rounded-full ${dot}"></span> ${message}`;
+    }
+
+    function cloneDBValue(value) {
+      return JSON.parse(JSON.stringify(value));
+    }
+
+    function recoveryActor() {
+      return currentUser?.name || currentUser?.email || 'Hệ thống';
+    }
+
+    async function pruneRecoveryVersions() {
+      const snap = await get(recoveryVersionsRef);
+      if (!snap.exists()) return;
+      const entries = Object.entries(snap.val() || {}).sort((a, b) =>
+        Number(a[1]?.createdAt || 0) - Number(b[1]?.createdAt || 0)
+      );
+      const excess = entries.length - RECOVERY_KEEP_LIMIT;
+      if (excess > 0) {
+        await Promise.all(entries.slice(0, excess).map(([key]) =>
+          remove(ref(rtdb, `edumaster_recovery_v1/versions/${key}`))
+        ));
       }
     }
 
-    // Lắng nghe cập nhật Real-time từ Firebase Realtime Database
-    function initFirebaseSync() {
-      get(dbRef).then((snapshot) => {
-        if (!snapshot.exists()) {
-          set(dbRef, DB).catch(() => {});
-        }
-      }).catch(() => {});
+    // Tạo ảnh chụp bất biến của một phiên bản. Mỗi bản có thể phục hồi độc lập.
+    async function createRecoverySnapshot(data, reason = 'Tự động trước khi cập nhật') {
+      if (!firebaseReady) throw new Error('Firebase chưa sẵn sàng');
+      const key = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const record = {
+        id: key,
+        createdAt: Date.now(),
+        createdAtText: new Date().toLocaleString('vi-VN'),
+        createdBy: recoveryActor(),
+        reason,
+        schema: 'edumaster-recovery-v1',
+        data: cloneDBValue(data)
+      };
+      await set(ref(rtdb, `edumaster_recovery_v1/versions/${key}`), record);
+      // Dọn phiên bản cũ sau khi bản mới đã được ghi thành công.
+      await pruneRecoveryVersions();
+      return record;
+    }
 
-      onValue(dbRef, (snapshot) => {
-        const val = snapshot.val();
-        if (!val) return;
-        const incomingStr = JSON.stringify(val);
-        const currentStr = JSON.stringify(DB);
-        if (incomingStr === currentStr) return;
-
-        isRemoteSyncing = true;
-        DB = normalizeDB(val);
+    // Lưu cache trước; trên cloud, lưu phiên bản cũ thành công rồi mới cập nhật dữ liệu chính.
+    // Nhờ vậy có thể phục hồi trạng thái ngay trước khi xóa/sửa nhầm.
+    function saveDB() {
+      try {
         localStorage.setItem(DB_KEY, JSON.stringify(DB));
-        if (currentUser) {
-          const updatedUser = DB.users.find(u => u.id === currentUser.id);
-          if (updatedUser) currentUser = updatedUser;
-          // Tránh làm gián đoạn khi học sinh đang thi hoặc đang gõ ô input
-          if (!activeExamSession && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
-            handleRoute();
-          } else {
-            updateHeaderUI();
+      } catch (err) {
+        console.error('Không thể lưu cache cục bộ:', err);
+        setFirebaseStatus('Không lưu được bộ nhớ trình duyệt', 'error');
+      }
+
+      if (isRemoteSyncing) return firebaseWriteQueue;
+      if (!firebaseReady) {
+        setFirebaseStatus('Chưa kết nối Firebase — thay đổi chỉ lưu trên máy này', 'error');
+        return Promise.resolve(false);
+      }
+
+      firebaseWriteQueue = firebaseWriteQueue.catch(() => {}).then(async () => {
+        const payload = cloneDBValue(DB);
+        const previous = lastCommittedDB ? cloneDBValue(lastCommittedDB) : null;
+        const changed = !previous || JSON.stringify(previous) !== JSON.stringify(payload);
+        setFirebaseStatus('Đang bảo vệ phiên bản và lưu Firebase…', 'pending');
+        try {
+          // Bản trước được cất trước khi ghi bản mới. Nếu backup thất bại, không tiếp tục ghi đè.
+          if (previous && changed) {
+            await createRecoverySnapshot(previous, 'Tự động trước khi cập nhật dữ liệu');
           }
+          await set(dbRef, payload);
+          lastCommittedDB = cloneDBValue(payload);
+          setFirebaseStatus('Đã lưu Firebase và bảo vệ phiên bản trước', 'success');
+          return true;
+        } catch (err) {
+          console.error('Firebase save/recovery failed:', err);
+          setFirebaseStatus(`Lưu/bảo vệ dữ liệu thất bại: ${err.code || err.message || 'Không xác định'}`, 'error');
+          return false;
         }
-        isRemoteSyncing = false;
-      }, (err) => {
-        console.warn("Firebase onValue listener error:", err.message);
       });
+      return firebaseWriteQueue;
+    }
+
+    async function createManualRecoveryBackup() {
+      if (currentUser?.role !== 'admin') return;
+      if (!firebaseReady) { showToast('Firebase chưa kết nối; chưa thể tạo bản sao trên cloud.', 'error'); return; }
+      try {
+        await createRecoverySnapshot(DB, 'Sao lưu thủ công bởi Admin');
+        showToast('Đã tạo bản sao lưu trên Firebase.', 'success');
+        await loadRecoveryVersions();
+      } catch (err) {
+        console.error(err);
+        showToast(`Không thể sao lưu: ${err.code || err.message}`, 'error');
+      }
+    }
+
+    async function loadRecoveryVersions() {
+      if (currentUser?.role !== 'admin') return;
+      const host = document.getElementById('recovery-version-list');
+      if (!host) return;
+      host.innerHTML = '<p class="text-xs text-slate-500">Đang tải lịch sử phiên bản…</p>';
+      try {
+        const snap = await get(recoveryVersionsRef);
+        const rows = Object.values(snap.val() || {}).sort((a,b) => Number(b.createdAt||0)-Number(a.createdAt||0));
+        if (!rows.length) {
+          host.innerHTML = '<p class="text-xs text-slate-500">Chưa có phiên bản lưu. Hệ thống sẽ tự tạo bản đầu tiên trước lần cập nhật dữ liệu kế tiếp.</p>';
+          return;
+        }
+        host.innerHTML = rows.map(v => `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+            <div class="min-w-0"><div class="text-xs font-extrabold">${escapeHtml(v.createdAtText || new Date(v.createdAt).toLocaleString('vi-VN'))}</div>
+              <div class="text-[11px] text-slate-500 mt-1">${escapeHtml(v.reason || 'Bản sao lưu')} · ${escapeHtml(v.createdBy || 'Hệ thống')}</div>
+              <div class="text-[10px] text-slate-400 mt-1">Mã phiên bản: ${escapeHtml(v.id || '')}</div></div>
+            <div class="flex gap-2 shrink-0"><button onclick="downloadRecoveryVersion('${v.id}')" class="px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold">Tải JSON</button>
+              <button onclick="restoreRecoveryVersion('${v.id}')" class="px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-bold">Khôi phục</button></div>
+          </div>`).join('');
+      } catch (err) {
+        console.error('Không tải được lịch sử phiên bản:', err);
+        host.innerHTML = `<p class="text-xs text-rose-600">Không tải được lịch sử: ${escapeHtml(err.code || err.message)}</p>`;
+      }
+    }
+
+    async function downloadRecoveryVersion(id) {
+      if (currentUser?.role !== 'admin') return;
+      try {
+        const snap = await get(ref(rtdb, `edumaster_recovery_v1/versions/${id}`));
+        if (!snap.exists() || !snap.val()?.data) throw new Error('Không tìm thấy phiên bản');
+        const record = snap.val();
+        const blob = new Blob([JSON.stringify(record.data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `EduMaster_Recovery_${id}.json`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) { showToast(`Không tải được bản sao: ${err.message}`, 'error'); }
+    }
+
+    async function restoreRecoveryVersion(id) {
+      if (currentUser?.role !== 'admin') return;
+      if (!confirm('Khôi phục toàn bộ website về phiên bản này? Dữ liệu hiện tại sẽ được sao lưu trước khi khôi phục.')) return;
+      try {
+        const snap = await get(ref(rtdb, `edumaster_recovery_v1/versions/${id}`));
+        const record = snap.val();
+        if (!record?.data || !record.data.users || !record.data.courses) throw new Error('Phiên bản không hợp lệ');
+        await firebaseWriteQueue.catch(() => {});
+        await createRecoverySnapshot(DB, `Điểm an toàn trước khi phục hồi ${id}`);
+        const restored = normalizeDB(record.data);
+        await set(dbRef, restored);
+        DB = restored;
+        lastCommittedDB = cloneDBValue(restored);
+        localStorage.setItem(DB_KEY, JSON.stringify(DB));
+        showToast('Đã khôi phục phiên bản. Dữ liệu hiện tại cũng đã được lưu thành một phiên bản an toàn.', 'success');
+        handleRoute();
+        await loadRecoveryVersions();
+      } catch (err) {
+        console.error('Restore failed:', err);
+        showToast(`Khôi phục thất bại: ${err.code || err.message}`, 'error');
+      }
+    }
+
+    function startAutomaticRecoveryBackup() {
+      if (recoveryBackupTimer) clearInterval(recoveryBackupTimer);
+      // Bộ đếm chạy khi website đang mở. Lịch sử trước mỗi lần ghi vẫn được tạo độc lập.
+      recoveryBackupTimer = setInterval(async () => {
+        if (!firebaseReady || !currentUser || currentUser.role !== 'admin') return;
+        try {
+          await firebaseWriteQueue.catch(() => {});
+          await createRecoverySnapshot(DB, 'Sao lưu định kỳ tự động (6 giờ)');
+          setFirebaseStatus('Đã tạo sao lưu định kỳ trên Firebase', 'success');
+        } catch (err) {
+          console.error('Automatic backup failed:', err);
+          setFirebaseStatus(`Sao lưu tự động lỗi: ${err.code || err.message}`, 'error');
+        }
+      }, AUTO_BACKUP_INTERVAL_MS);
+    }
+
+    // Tải Firebase trước khi khôi phục phiên đăng nhập/cho phép thao tác.
+    // Nếu Firebase đã có dữ liệu, tuyệt đối không lấy cache cũ ghi đè lên dữ liệu cloud.
+    async function initFirebaseSync() {
+      setFirebaseStatus('Đang kết nối và tải dữ liệu Firebase…', 'pending');
+      try {
+        const snapshot = await get(dbRef);
+        if (snapshot.exists()) {
+          DB = normalizeDB(snapshot.val());
+          localStorage.setItem(DB_KEY, JSON.stringify(DB));
+        } else {
+          DB = cachedDatabase || cloneDefaultDB();
+          await set(dbRef, DB);
+          localStorage.setItem(DB_KEY, JSON.stringify(DB));
+        }
+
+        firebaseReady = true;
+        lastCommittedDB = cloneDBValue(DB);
+        startAutomaticRecoveryBackup();
+        if (firebaseUnsubscribe) firebaseUnsubscribe();
+        firebaseUnsubscribe = onValue(dbRef, (remoteSnapshot) => {
+          const val = remoteSnapshot.val();
+          if (!val || isRemoteSyncing) return;
+          const normalized = normalizeDB(val);
+          if (JSON.stringify(normalized) === JSON.stringify(DB)) return;
+
+          isRemoteSyncing = true;
+          try {
+            DB = normalized;
+            lastCommittedDB = cloneDBValue(normalized);
+            localStorage.setItem(DB_KEY, JSON.stringify(DB));
+            if (currentUser) {
+              const updatedUser = DB.users.find(u => u.id === currentUser.id);
+              if (updatedUser) currentUser = updatedUser;
+              // Tránh làm gián đoạn khi học sinh đang thi hoặc đang nhập liệu.
+              if (!activeExamSession && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+                handleRoute();
+              } else {
+                updateHeaderUI();
+              }
+            }
+          } catch (err) {
+            console.error('Lỗi áp dụng dữ liệu Firebase:', err);
+          } finally {
+            isRemoteSyncing = false;
+          }
+        }, (err) => {
+          console.error('Firebase realtime listener failed:', err);
+          setFirebaseStatus(`Mất đồng bộ realtime: ${err.code || err.message}`, 'error');
+        });
+
+        setFirebaseStatus('Đã kết nối Firebase — dữ liệu cloud đã tải', 'success');
+        return true;
+      } catch (err) {
+        firebaseReady = false;
+        lastCommittedDB = null;
+        console.error('Không thể khởi tạo Firebase Realtime Database:', err);
+        setFirebaseStatus(`Firebase không truy cập được: ${err.code || err.message || 'Kiểm tra Database Rules'}`, 'error');
+        // Vẫn cho phép mở giao diện để xem cache, nhưng không giả thông báo đã đồng bộ.
+        DB = cachedDatabase || cloneDefaultDB();
+        return false;
+      }
     }
 
     function addAuditLog(actor, action) {
@@ -6009,6 +6220,7 @@
               <button onclick="showAdminPanel('popups')" class="group text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-sky-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-950 text-sky-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-window-restore"></i></span><b class="block text-sm">Popup / Link</b><span class="block text-[10px] text-slate-500 mt-1">Tạo, sửa và xem trước popup</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
               <button onclick="showAdminPanel('system')" class="group text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-sliders"></i></span><b class="block text-sm">Hệ thống</b><span class="block text-[10px] text-slate-500 mt-1">Thông báo và cài đặt bảo trì</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
               <button onclick="showAdminPanel('logs')" class="group text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-violet-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-clock-rotate-left"></i></span><b class="block text-sm">Nhật ký</b><span class="block text-[10px] text-slate-500 mt-1">Theo dõi hoạt động quản trị</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
+              <button onclick="showAdminPanel('backups')" class="group text-left p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-white dark:bg-slate-900 hover:border-emerald-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-shield-halved"></i></span><b class="block text-sm">Sao lưu & phục hồi</b><span class="block text-[10px] text-slate-500 mt-1">Lịch sử phiên bản, khôi phục dữ liệu</span><span class="text-[10px] text-emerald-600 font-bold mt-3 block">Mở trung tâm →</span></button>
             </div>
           </section>
 
@@ -6148,6 +6360,24 @@
             </div>
           </div>
 
+          <section id="admin-panel-backups" class="admin-management-panel hidden bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-emerald-200 dark:border-emerald-900 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div><h2 class="text-base font-extrabold"><i class="fa-solid fa-shield-halved text-emerald-600 mr-2"></i>Trung tâm sao lưu & phục hồi</h2>
+                <p class="text-xs text-slate-500 mt-1">Lưu phiên bản trước mỗi lần cập nhật dữ liệu; giữ tối đa ${RECOVERY_KEEP_LIMIT} phiên bản gần nhất.</p></div>
+              <div class="flex flex-wrap gap-2"><button onclick="createManualRecoveryBackup()" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Sao lưu ngay</button>
+                <button onclick="loadRecoveryVersions()" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-xs font-bold">Làm mới lịch sử</button></div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40"><b class="text-xs text-emerald-700 dark:text-emerald-300">Phiên bản trước cập nhật</b><p class="text-[11px] text-slate-500 mt-1">Tạo trên Firebase trước khi ghi bản dữ liệu mới.</p></div>
+              <div class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40"><b class="text-xs text-indigo-700 dark:text-indigo-300">Sao lưu định kỳ</b><p class="text-[11px] text-slate-500 mt-1">Mỗi 6 giờ khi website đang mở và Admin đăng nhập.</p></div>
+              <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40"><b class="text-xs text-amber-700 dark:text-amber-300">Phục hồi an toàn</b><p class="text-[11px] text-slate-500 mt-1">Tự tạo điểm an toàn dữ liệu hiện tại trước khi phục hồi.</p></div>
+            </div>
+            <div class="flex flex-wrap gap-2"><button onclick="exportDatabaseJSON()" class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold">Tải bản sao JSON hiện tại</button>
+              <label class="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">Nhập bản sao JSON<input type="file" accept=".json" onchange="importDatabaseJSON(event)" class="hidden"></label></div>
+            <div class="space-y-2"><h3 class="text-xs font-extrabold">LỊCH SỬ PHIÊN BẢN TRÊN FIREBASE</h3><div id="recovery-version-list" class="space-y-2"><p class="text-xs text-slate-500">Mở mục này để tải lịch sử…</p></div></div>
+            <p class="text-[10px] text-amber-700 dark:text-amber-300">Lưu ý: bản sao trên cùng Firebase project không thay thế bản sao ngoại tuyến. Hãy tải JSON định kỳ về máy hoặc cấu hình backup cấp máy chủ để bảo vệ khi toàn bộ Firebase project gặp sự cố.</p>
+          </section>
+
           <div id="admin-panel-logs" class="admin-management-panel hidden bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <h2 class="text-sm font-extrabold text-slate-800 dark:text-white mb-3"><i class="fa-solid fa-clock-rotate-left text-slate-500 mr-1.5"></i>Nhật Ký Hoạt Động Hệ Thống (Audit Logs)</h2>
             <div class="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -6174,6 +6404,7 @@
         target.classList.remove('hidden');
         if (shouldScroll) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
+      if (panel === 'backups') loadRecoveryVersions();
       if (panel === 'schedule') {
         const calendar = document.getElementById('admin-class-calendar');
         if (calendar) calendar.innerHTML = renderClassScheduleCalendar(true);
@@ -6453,6 +6684,7 @@
       updateUserProfile,
       exportDatabaseJSON,
       importDatabaseJSON,
+      createManualRecoveryBackup, loadRecoveryVersions, downloadRecoveryVersion, restoreRecoveryVersion,
       adminBroadcastNotification,
       adminSaveSystemSettings,
       openAdminCreateUserModal,
@@ -6473,15 +6705,18 @@
       }
     });
 
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       initTheme();
-      initFirebaseSync();
-      completeEmailLinkSignIn();
+      // Chờ đọc Firebase xong rồi mới khôi phục phiên; tránh đăng nhập bằng cache cũ.
+      await initFirebaseSync();
+      await completeEmailLinkSignIn();
       const savedUid = sessionStorage.getItem('EDUMASTER_CURRENT_UID');
       if (savedUid) {
         const user = DB.users.find(u => u.id === savedUid);
         if (user && user.status === 'active') {
           loginSuccess(user);
+        } else if (user) {
+          sessionStorage.removeItem('EDUMASTER_CURRENT_UID');
         }
       }
     });
