@@ -2979,24 +2979,43 @@
     // Iframe YouTube mặc định có controls=1 nên học sinh vẫn xem được video.
     function setYoutubeNativeFallback(playerId, message) {
       pendingYoutubePlayers.delete(playerId);
+      const state = videoPlayerRegistry[playerId];
       const iframe = document.getElementById(playerId);
       const hint = document.getElementById(`${playerId}-provider-hint`);
-      // Bật lại bộ điều khiển gốc của YouTube (API có thể đã tạo player với controls=0).
+      const wasPlaying = !!state?.isPlaying;
+      let resumeAt = 0;
+      try {
+        if (state?.player && typeof state.player.getCurrentTime === 'function') {
+          resumeAt = Math.max(0, Math.floor(state.player.getCurrentTime() || state.current || 0));
+        } else {
+          resumeAt = Math.max(0, Math.floor(state?.current || 0));
+        }
+      } catch (e) { resumeAt = Math.max(0, Math.floor(state?.current || 0)); }
+
+      if (state?.initWatchdog) clearTimeout(state.initWatchdog);
+      if (state?.recoveryWatchdog) clearTimeout(state.recoveryWatchdog);
+      delete videoPlayerRegistry[playerId];
+
+      // Chuyển iframe sang player gốc, giữ vị trí xem gần nhất.
       if (iframe) {
         try {
           const nativeUrl = new URL(iframe.src, location.href);
           nativeUrl.searchParams.set('controls', '1');
           nativeUrl.searchParams.set('enablejsapi', '0');
+          nativeUrl.searchParams.set('playsinline', '1');
+          nativeUrl.searchParams.set('start', String(resumeAt));
+          nativeUrl.searchParams.set('autoplay', wasPlaying ? '1' : '0');
           iframe.src = nativeUrl.toString();
         } catch (e) {}
+        iframe.style.pointerEvents = 'auto';
+        iframe.removeAttribute('tabindex');
       }
       const wrapper = iframe?.closest('#protected-video-wrapper') || iframe?.parentElement;
       const shield = wrapper?.querySelector('.video-shield');
       if (shield) shield.style.pointerEvents = 'none';
-      if (iframe) iframe.style.pointerEvents = 'auto';
       const controls = document.getElementById(`${playerId}-controls`);
       if (controls) controls.querySelectorAll('button,input').forEach(el => { el.disabled = true; });
-      if (hint) hint.textContent = message || 'Không tải được bộ điều khiển nâng cao. Video chuyển sang trình phát YouTube mặc định.';
+      if (hint) hint.textContent = message || 'Trình phát điều khiển nâng cao gặp sự cố. Đã chuyển sang trình phát YouTube mặc định để tiếp tục học.';
     }
 
     function failYoutubeIframeApi(message) {
@@ -3075,7 +3094,6 @@
       const currentSrc = iframe.src;
       const existingState = videoPlayerRegistry[playerId];
 
-      // Cùng iframe ID nhưng URL đã đổi: tạo player mới cho đúng video.
       if (existingState && existingState.src !== currentSrc) {
         destroyYoutubeVideoPlayer(playerId);
       } else if (existingState?.player || existingState?.initializing) {
@@ -3088,26 +3106,36 @@
         if (controls) controls.querySelectorAll('button,input').forEach(el => { el.disabled = true; });
         return;
       }
+
       pendingYoutubePlayers.add(playerId);
-      if (hint) hint.textContent = 'Đang tải bộ điều khiển YouTube…';
+      if (hint) hint.textContent = 'Đang kết nối với YouTube…';
       loadYoutubeIframeApi();
       if (!youtubeIframeApiReady || !window.YT?.Player) return;
 
       pendingYoutubePlayers.delete(playerId);
       const state = videoPlayerRegistry[playerId] = {
-        src: currentSrc,
-        player: null, initializing: true, duration: 0, current: 0,
-        isPlaying: false, muted: false, rate: 1, volume: 100, theater: false
+        src: currentSrc, player: null, initializing: true,
+        duration: 0, current: 0, isPlaying: false, muted: false,
+        rate: 1, volume: 100, theater: false,
+        lastTime: 0, lastProgressAt: Date.now(), bufferingSince: 0,
+        lastPlayerState: -1, initWatchdog: null, recoveryWatchdog: null
       };
+
       try {
         state.player = new window.YT.Player(iframe, {
           events: {
             onReady: event => {
               const currentState = videoPlayerRegistry[playerId];
-              if (currentState !== state) return; // Callback của video cũ không được tác động video mới.
+              if (currentState !== state) return;
               currentState.initializing = false;
-              currentState.duration = event.target.getDuration() || 0;
-              try { event.target.setVolume(100); } catch (e) {}
+              if (currentState.initWatchdog) clearTimeout(currentState.initWatchdog);
+              currentState.initWatchdog = null;
+              try {
+                currentState.duration = event.target.getDuration() || 0;
+                event.target.setVolume(100);
+                currentState.lastTime = event.target.getCurrentTime() || 0;
+              } catch (e) {}
+              currentState.lastProgressAt = Date.now();
               const hintEl = document.getElementById(`${playerId}-provider-hint`);
               if (hintEl) hintEl.textContent = 'Đã kết nối YouTube • Các nút bên dưới đang điều khiển video.';
               videoSyncControlUI(playerId);
@@ -3115,23 +3143,53 @@
             onStateChange: event => {
               const currentState = videoPlayerRegistry[playerId];
               if (currentState !== state) return;
-              currentState.isPlaying = event.data === window.YT.PlayerState.PLAYING;
+              currentState.lastPlayerState = event.data;
+              if (event.data === window.YT.PlayerState.PLAYING) {
+                currentState.isPlaying = true;
+                currentState.bufferingSince = 0;
+                currentState.lastProgressAt = Date.now();
+              } else if (event.data === window.YT.PlayerState.BUFFERING) {
+                // Giữ ý định phát trước khi buffer để fallback có thể tiếp tục tại mốc cũ.
+                if (!currentState.bufferingSince) currentState.bufferingSince = Date.now();
+              } else if (event.data === window.YT.PlayerState.PAUSED ||
+                         event.data === window.YT.PlayerState.ENDED) {
+                currentState.isPlaying = false;
+                currentState.bufferingSince = 0;
+              }
               videoSyncControlUI(playerId);
             },
             onError: event => {
               const currentState = videoPlayerRegistry[playerId];
               if (currentState !== state) return;
-              currentState.initializing = false;
-              console.warn('YouTube Player error:', playerId, event?.data);
-              setYoutubeNativeFallback(playerId, 'YouTube không cho phép nhúng video này hoặc video không khả dụng. Thử mở video trên YouTube hoặc liên hệ người đăng video.');
+              const code = Number(event?.data || 0);
+              console.warn('YouTube Player error:', playerId, code);
+              const reason = code === 101 || code === 150
+                ? 'Video này không cho phép nhúng trên website.'
+                : code === 100
+                  ? 'Video không tồn tại, đã bị xóa hoặc đặt ở chế độ riêng tư.'
+                  : code === 153
+                    ? 'YouTube không nhận diện được thông tin nguồn phát của website.'
+                    : code === 5
+                      ? 'Trình phát HTML5 của YouTube gặp lỗi.'
+                      : code === 2
+                        ? 'Đường dẫn hoặc mã video YouTube không hợp lệ.'
+                        : `YouTube báo lỗi trình phát (mã ${code || 'không xác định'}).`;
+              setYoutubeNativeFallback(playerId, `${reason} Đã chuyển sang trình phát YouTube mặc định.`);
             }
           },
           playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, enablejsapi: 1 }
         });
+
+        // API có thể tải xong nhưng iframe không phát onReady; không để giao diện chờ vô hạn.
+        state.initWatchdog = setTimeout(() => {
+          if (videoPlayerRegistry[playerId] === state && state.initializing) {
+            setYoutubeNativeFallback(playerId, 'YouTube không hoàn tất khởi tạo. Đã chuyển sang trình phát mặc định; bạn có thể tiếp tục xem tại đây.');
+          }
+        }, 15000);
       } catch (err) {
         console.warn('Không khởi tạo được YouTube Player:', err);
         delete videoPlayerRegistry[playerId];
-        setYoutubeNativeFallback(playerId, 'Không khởi tạo được bộ điều khiển YouTube. Video chuyển sang trình phát mặc định.');
+        setYoutubeNativeFallback(playerId, 'Không khởi tạo được bộ điều khiển nâng cao. Đã chuyển sang trình phát YouTube mặc định.');
       }
     }
 
@@ -3214,9 +3272,50 @@
       if (iframe) initYoutubeVideoPlayer('lesson-video-iframe');
       currentVideoState.timerRef = setInterval(() => {
         Object.keys(videoPlayerRegistry).forEach(key => {
-          if (document.getElementById(key)) videoSyncControlUI(key);
-          else delete videoPlayerRegistry[key];
+          const state = videoPlayerRegistry[key];
+          if (!document.getElementById(key)) {
+            if (state?.initWatchdog) clearTimeout(state.initWatchdog);
+            if (state?.recoveryWatchdog) clearTimeout(state.recoveryWatchdog);
+            delete videoPlayerRegistry[key];
+            return;
+          }
+          videoSyncControlUI(key);
+          const player = state?.player;
+          if (!player || state.initializing) return;
+
+          try {
+            const now = Date.now();
+            const playerState = player.getPlayerState();
+            const current = Number(player.getCurrentTime() || 0);
+            if (current > state.lastTime + 0.35) {
+              state.lastTime = current;
+              state.lastProgressAt = now;
+            } else if (current < state.lastTime - 1) {
+              // Người học chủ động tua lùi; đặt lại mốc theo dõi tiến trình.
+              state.lastTime = current;
+              state.lastProgressAt = now;
+            }
+
+            if (playerState === YT.PlayerState.BUFFERING) {
+              if (!state.bufferingSince) state.bufferingSince = now;
+              if (now - state.bufferingSince > 45000) {
+                setYoutubeNativeFallback(key, 'Video tải quá lâu và không thể tự phục hồi. Đã chuyển sang trình phát YouTube mặc định; vị trí xem được giữ lại.');
+              }
+            } else if (playerState === YT.PlayerState.PLAYING) {
+              state.bufferingSince = 0;
+              if (now - state.lastProgressAt > 35000) {
+                setYoutubeNativeFallback(key, 'Video không còn truyền dữ liệu. Đã chuyển sang trình phát YouTube mặc định; vị trí xem được giữ lại.');
+              }
+            } else if (playerState === YT.PlayerState.PAUSED ||
+                       playerState === YT.PlayerState.ENDED ||
+                       playerState === YT.PlayerState.CUED) {
+              state.bufferingSince = 0;
+            }
+          } catch (e) {
+            // IFrame có thể đang thay đổi trạng thái; lần kiểm tra tiếp theo sẽ thử lại.
+          }
         });
+
         const player = videoGetPlayer('lesson-video-iframe');
         if (player) {
           try {
@@ -3225,7 +3324,7 @@
             currentVideoState.playbackRate = player.getPlaybackRate() || 1;
           } catch (e) {}
         }
-      }, 700);
+      }, 1000);
     }
 
     // Tương thích các nút ghi chú theo mốc video cũ.
