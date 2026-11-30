@@ -2808,10 +2808,10 @@
                   <span class="text-[11px] text-emerald-400 font-semibold shrink-0"><i class="fa-solid fa-shield-halved mr-1"></i>Cấp 4: Bài học</span>
                 </div>
 
+                <div id="lesson-video-stage" class="flex flex-col bg-black">
                 <div id="protected-video-wrapper" class="relative aspect-video bg-black select-none">
                   ${activeVideo ? `
                     <iframe id="lesson-video-iframe" data-video-player="lesson-video-iframe" src="${formatEmbedUrl(activeVideo.url)}" class="w-full h-full border-0" tabindex="-1" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
-                    <div class="video-shield ${isGoogleDriveUrl(activeVideo.url) ? 'video-shield-drive' : ''}" aria-hidden="true" title="Video được bảo vệ; sử dụng thanh điều khiển bên dưới để xem bài giảng."></div>
                   ` : `
                     <div class="w-full h-full flex items-center justify-center text-slate-400 text-sm">Bài học này chưa được gắn video bài giảng.</div>
                   `}
@@ -2819,6 +2819,7 @@
 
                 <!-- Thanh điều khiển kiểu YouTube, điều khiển trực tiếp trình phát -->
                 ${renderVideoControlBar('lesson-video-iframe', true)}
+                </div>
               </div>
 
               ${lesson && lesson.videos.length > 1 ? `
@@ -3118,7 +3119,7 @@
         duration: 0, current: 0, isPlaying: false, muted: false,
         rate: 1, volume: 100, theater: false,
         lastTime: 0, lastProgressAt: Date.now(), bufferingSince: 0,
-        lastPlayerState: -1, initWatchdog: null, recoveryWatchdog: null
+        lastPlayerState: -1, initWatchdog: null, recoveryWatchdog: null, pendingSeek: null
       };
 
       try {
@@ -3132,6 +3133,7 @@
               currentState.initWatchdog = null;
               try {
                 currentState.duration = event.target.getDuration() || 0;
+                const queuedSeek = Number.isFinite(currentState.pendingSeek) ? currentState.pendingSeek : (Number.isFinite(currentVideoState.pendingSeekSec) ? currentVideoState.pendingSeekSec : null); if (queuedSeek !== null) { event.target.seekTo(Math.max(0, queuedSeek), true); currentState.pendingSeek = null; currentVideoState.pendingSeekSec = null; }
                 event.target.setVolume(100);
                 currentState.lastTime = event.target.getCurrentTime() || 0;
               } catch (e) {}
@@ -3245,7 +3247,7 @@
       if (state.theater) wrapper.style.background = '#000'; else wrapper.style.background = '';
     }
     function videoToggleFullscreen(key) {
-      const wrapper = document.getElementById(key)?.parentElement;
+      const wrapper = key === 'lesson-video-iframe' ? document.getElementById('lesson-video-stage') : document.getElementById(key)?.parentElement;
       if (!wrapper) return;
       if (!document.fullscreenElement) wrapper.requestFullscreen?.().catch(() => {});
       else document.exitFullscreen?.();
@@ -3329,7 +3331,7 @@
 
     // Tương thích các nút ghi chú theo mốc video cũ.
     function toggleCustomPlay() { videoTogglePlay('lesson-video-iframe'); }
-    function scrubVideoTo(val) { videoSeekFromRange('lesson-video-iframe', Number(val) * 1000 / 2700); }
+    function scrubVideoTo(val) { jumpToVideoSecond(Number(val)); }
     function seekRelative(delta) { videoSeekRelative('lesson-video-iframe', delta); }
     function cyclePlaybackSpeed() { videoCycleRate('lesson-video-iframe'); }
     function toggleVideoFullscreen() { videoToggleFullscreen('lesson-video-iframe'); }
@@ -3349,9 +3351,25 @@
     }
 
     function jumpToVideoSecond(sec) {
-      currentVideoState.elapsedSec = sec;
-      scrubVideoTo(sec);
-      showToast(`Đã tua nhanh tới mốc ${formatSeconds(sec)}`, 'success');
+      const target = Math.max(0, Number(sec) || 0);
+      currentVideoState.elapsedSec = target;
+      currentVideoState.pendingSeekSec = target;
+      const state = videoPlayerRegistry['lesson-video-iframe'];
+      if (state?.player && !state.initializing) {
+        try { state.player.seekTo(target, true); state.player.playVideo(); }
+        catch (e) { state.pendingSeek = target; }
+      } else if (state) {
+        state.pendingSeek = target;
+      } else {
+        // If the API is still initializing, retain the target; onReady applies it.
+        const iframe = document.getElementById('lesson-video-iframe');
+        if (iframe && /youtube(?:-nocookie)?\.com\/embed\//i.test(iframe.src)) {
+          initYoutubeVideoPlayer('lesson-video-iframe');
+          const pending = videoPlayerRegistry['lesson-video-iframe'];
+          if (pending) pending.pendingSeek = target;
+        }
+      }
+      showToast(`Đang chuyển video tới ${formatSeconds(target)}`, 'success');
     }
 
     function openAddTimestampNoteModal() {
@@ -3392,19 +3410,10 @@
       handleRoute();
     }
 
-    function openEmbeddedViewer(title, url) {
+    function openEmbeddedViewer(title, url, downloadUrl='') {
       const embed = formatEmbedUrl(url);
-      openModal(title, `
-        <div class="space-y-3">
-          <div class="aspect-video w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100">
-            <iframe src="${embed}" class="w-full h-full border-0"></iframe>
-          </div>
-          <div class="flex items-center justify-between text-xs text-slate-500">
-            <span>Hiển thị nhúng trực tiếp ngay trên EduMaster Pro (Không chuyển trang).</span>
-            <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-white font-bold">Đóng</button>
-          </div>
-        </div>
-      `, 'max-w-4xl');
+      const direct = (() => { const supplied = downloadUrl || ''; if (supplied && supplied !== url) return supplied; const d=String(url||'').match(/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([^/?#]+)/i); if(d) return `https://docs.google.com/${d[1]}/d/${d[2]}/export?format=${d[1].toLowerCase()==='spreadsheets'?'xlsx':d[1].toLowerCase()==='presentation'?'pptx':'pdf'}`; const f=String(url||'').match(/drive\.google\.com\/file\/d\/([^/?#]+)/i); if(f) return `https://drive.google.com/uc?export=download&id=${f[1]}`; return url; })();
+      openModal(title, `<div class="flex flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700"><div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-100 dark:bg-slate-800"><div class="text-xs font-bold truncate">${escapeHtml(title)}</div><div class="flex items-center gap-2"><button onclick="window.open('${escapeHtml(url)}','_blank','noopener')" class="px-3 py-2 rounded-lg bg-white dark:bg-slate-700 text-xs font-bold"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Mở tab</button><a href="${escapeHtml(direct)}" download class="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold"><i class="fa-solid fa-download mr-1"></i>Tải xuống</a></div></div><div class="w-full h-[70vh] bg-slate-200 dark:bg-slate-950"><iframe src="${embed}" class="w-full h-full border-0" allow="fullscreen" allowfullscreen></iframe></div><div class="flex items-center justify-between px-3 py-2 bg-slate-100 dark:bg-slate-800"><span class="text-[10px] text-slate-500">Trình xem tài liệu</span><button onclick="closeModal()" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold">Đóng</button></div></div>`, 'max-w-6xl');
     }
 
     // QUẢN TRỊ KHÓA HỌC 4 CẤP CHO ADMIN
@@ -4078,123 +4087,78 @@
     /* =========================================================================
        10. MỤC THƯ VIỆN (#/library)
     ========================================================================= */
+    function libraryCanAccess(item, user, seen = new Set()) {
+      if (!item || !user) return false;
+      if (user.role === 'admin') return true;
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      const mode = item.accessMode || (item.requiresCode ? 'code' : 'all');
+      let own = mode === 'all' || (mode === 'selected' && (item.allowedStudentIds || []).includes(user.id)) || (mode === 'code' && (user.unlockedLibraryIds || []).includes(item.id));
+      if (!own) return false;
+      const parent = item.parentId ? DB.library.find(x => x.id === item.parentId && x.type === 'folder') : null;
+      return !parent || libraryCanAccess(parent, user, seen);
+    }
+
     function renderLibraryPage(container, routeParts = []) {
-      const user = DB.users.find(u => u.id === currentUser.id);
-      const isAdmin = user.role === 'admin';
-      const unlockedLibs = user.unlockedLibraryIds || [];
-      const highlightLibId = routeParts[0] || null;
-
+      const user = DB.users.find(u => u.id === currentUser.id) || currentUser;
+      const folderId = routeParts[0] || null;
+      const folder = folderId ? DB.library.find(x => x.id === folderId && x.type === 'folder') : null;
+      if (folderId && (!folder || !libraryCanAccess(folder, user))) {
+        container.innerHTML = '<div class="p-8 text-center text-sm text-slate-500">Thư mục không tồn tại hoặc bạn chưa được cấp quyền truy cập.</div>'; return;
+      }
+      const q = (window.librarySearchQuery || '').trim().toLocaleLowerCase('vi');
+      const children = DB.library.filter(x => (x.parentId || null) === folderId && (!q || (x.title || '').toLocaleLowerCase('vi').includes(q) || (x.category || '').toLocaleLowerCase('vi').includes(q)));
+      const folders = children.filter(x => x.type === 'folder');
+      const docs = children.filter(x => x.type !== 'folder');
+      const savedIds = user.myLibraryIds || [];
+      const students = DB.users.filter(x => x.role !== 'admin');
       container.innerHTML = `
-        <div class="space-y-6">
-          <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-            <div>
-              <h1 class="text-xl font-extrabold text-slate-800 dark:text-white"><i class="fa-solid fa-book-bookmark text-indigo-600 mr-2"></i>Thư Viện Học Liệu Số</h1>
-              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Xem trực tiếp tài liệu Google Drive, Docs, Sheets ngay trên web hoặc tải về máy</p>
+        <div class="space-y-5">
+          <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div><h1 class="text-xl font-extrabold text-slate-800 dark:text-white"><i class="fa-solid fa-book-bookmark text-indigo-600 mr-2"></i>Thư Viện Học Liệu Số</h1><p class="text-xs text-slate-500 mt-1">Quản lý thư mục, phân quyền và lưu tài liệu cá nhân</p></div>
+              ${user.role === 'admin' ? `<div class="flex flex-wrap gap-2"><button onclick="openAddLibraryFolderModal('${folderId || ''}')" class="px-3 py-2.5 rounded-xl bg-amber-500 text-white text-xs font-bold"><i class="fa-solid fa-folder-plus mr-1"></i>Tạo thư mục</button><button onclick="openAddLibraryModal('${folderId || ''}')" class="px-3 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold"><i class="fa-solid fa-file-circle-plus mr-1"></i>Thêm tài liệu</button></div>` : ''}
             </div>
-            ${isAdmin ? `
-              <button onclick="openAddLibraryModal()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow">
-                <i class="fa-solid fa-plus mr-1.5"></i>Thêm Tài Liệu Mới
-              </button>
-            ` : ''}
+            <div class="flex flex-wrap gap-2 items-center"><a href="#/library" class="text-xs font-bold text-indigo-600">Thư viện</a>${folder ? `<i class="fa-solid fa-chevron-right text-[10px] text-slate-400"></i><span class="text-xs font-bold">${escapeHtml(folder.title)}</span>` : ''}</div>
+            <div class="relative"><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i><form onsubmit="searchLibrary(event,'${folderId || ''}')" class="flex gap-2"><div class="relative flex-1"><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i><input id="library-search-input" value="${escapeHtml(window.librarySearchQuery || '')}" placeholder="Tìm tài liệu hoặc thư mục..." class="w-full pl-9 pr-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm" /></div><button class="px-4 rounded-xl bg-indigo-600 text-white text-xs font-bold">Tìm</button></form></div>
+            ${user.role !== 'admin' ? `<div class="text-xs text-slate-500"><a href="#/library/my" onclick="showMyLibrary(event)" class="font-bold text-indigo-600"><i class="fa-solid fa-bookmark mr-1"></i>Tài liệu của tôi (${savedIds.length})</a></div>` : ''}
           </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            ${DB.library.map(item => {
-              const canAccess = isAdmin || !item.requiresCode || unlockedLibs.includes(item.id);
-              const libUrl = `#/library/${item.id}`;
-              const isHighlighted = highlightLibId === item.id;
-              return `
-                <div class="bg-white dark:bg-slate-900 rounded-3xl p-5 border ${isHighlighted ? 'border-indigo-500 ring-2 ring-indigo-500/30' : 'border-slate-200 dark:border-slate-800'} shadow-sm flex flex-col justify-between text-center">
-                  <div>
-                    <div class="flex items-center justify-between gap-2 mb-3">
-                      <span class="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">${item.category}</span>
-                      <button onclick="copyShareLink('${libUrl}')" title="Sao chép đường dẫn tài liệu" class="text-xs text-slate-400 hover:text-indigo-600"><i class="fa-solid fa-link"></i></button>
-                    </div>
-                    <h3 class="text-sm font-extrabold text-slate-800 dark:text-white leading-snug mb-2">${item.title}</h3>
-                    <div class="text-[11px] text-slate-400 mb-4"><i class="fa-regular fa-calendar mr-1"></i>${item.source} • Cập nhật: ${item.updatedAt}</div>
-                  </div>
-                  <div class="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                    ${canAccess ? `
-                      <div class="grid grid-cols-2 gap-2">
-                        <button onclick="openEmbeddedViewer('${escapeHtml(item.title)}', '${escapeHtml(item.url)}')" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5">
-                          <i class="fa-solid fa-eye"></i> Xem trực tiếp
-                        </button>
-                        <a href="${item.downloadUrl || item.url}" target="_blank" download class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5">
-                          <i class="fa-solid fa-download"></i> Tải về
-                        </a>
-                      </div>
-                    ` : `
-                      <a href="#/bookstore" class="block w-full py-2.5 px-3 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-400/40 text-xs font-bold text-center">
-                        <i class="fa-solid fa-lock mr-1"></i>Cần mã kích hoạt tại Gian sách
-                      </a>
-                    `}
-                    ${isAdmin ? `
-                      <div class="flex justify-center pt-1">
-                        <button onclick="deleteLibraryItem('${item.id}')" class="text-[11px] font-bold text-rose-600 hover:underline"><i class="fa-solid fa-trash mr-1"></i>Xóa tài liệu</button>
-                      </div>
-                    ` : ''}
-                  </div>
-                </div>
-              `;
-            }).join('')}
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            ${folders.map(item => { const allowed = libraryCanAccess(item,user); return `<div class="p-5 bg-amber-50 dark:bg-amber-950/20 rounded-2xl border border-amber-200 dark:border-amber-900 flex items-center gap-3"><i class="fa-solid fa-folder-open text-3xl text-amber-500"></i><div class="min-w-0 flex-1"><a href="${allowed ? `#/library/${item.id}` : '#'}" onclick="${allowed ? '' : `unlockLibraryDocument('${item.id}');return false;`}" class="font-bold text-sm hover:text-indigo-600 break-words">${escapeHtml(item.title)}</a><div class="text-[10px] text-slate-500 mt-1">${item.accessMode === 'selected' ? 'Theo danh sách học sinh' : item.accessMode === 'code' ? 'Cần mã kích hoạt' : 'Tất cả học sinh'}</div></div>${user.role === 'admin' ? `<button onclick="editLibraryPermission('${item.id}')" title="Phân quyền" class="text-indigo-600"><i class="fa-solid fa-user-lock"></i></button><button onclick="deleteLibraryItem('${item.id}')" title="Xóa" class="text-rose-500"><i class="fa-solid fa-trash"></i></button>` : (allowed ? '' : `<i class="fa-solid fa-lock text-amber-600"></i>`)}</div>`; }).join('')}
+            ${docs.map(item => { const allowed = libraryCanAccess(item,user); return `<article class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between"><div><div class="flex items-center justify-between gap-2 mb-2"><span class="text-[10px] font-bold uppercase text-indigo-600">${escapeHtml(item.category || 'Tài liệu')}</span><span class="text-[10px] text-slate-400">${escapeHtml(item.updatedAt || '')}</span></div><h3 class="font-extrabold text-sm mb-2">${escapeHtml(item.title)}</h3><p class="text-[11px] text-slate-500 mb-4">${escapeHtml(item.source || 'Tài liệu trực tuyến')}</p></div><div class="flex flex-wrap gap-2">${allowed ? `<button onclick="openEmbeddedViewer('${escapeHtml(item.title)}','${escapeHtml(item.url)}','${escapeHtml(item.downloadUrl || item.url)}')" class="flex-1 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold"><i class="fa-solid fa-eye mr-1"></i>Xem</button><button onclick="downloadLibraryFile('${item.id}')" class="flex-1 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"><i class="fa-solid fa-download mr-1"></i>Tải về</button>${user.role !== 'admin' ? `<button onclick="saveToMyLibrary('${item.id}')" class="px-3 py-2 rounded-xl bg-amber-100 text-amber-700 text-xs font-bold" title="Lưu vào tài liệu của tôi"><i class="fa-solid fa-bookmark"></i></button>` : ''}` : `<button onclick="unlockLibraryDocument('${item.id}')" class="w-full px-3 py-2 rounded-xl bg-amber-100 text-amber-700 text-xs font-bold"><i class="fa-solid fa-lock mr-1"></i>Nhập mã / Không có quyền</button>`}${user.role === 'admin' ? `<button onclick="editLibraryPermission('${item.id}')" class="px-3 py-2 rounded-xl border text-xs"><i class="fa-solid fa-user-lock"></i></button><button onclick="deleteLibraryItem('${item.id}')" class="px-3 py-2 rounded-xl border text-rose-600 text-xs"><i class="fa-solid fa-trash"></i></button>` : ''}</div></article>`; }).join('')}
+            ${!folders.length && !docs.length ? `<div class="col-span-full text-center p-10 text-sm text-slate-400">${q ? 'Không tìm thấy kết quả phù hợp.' : 'Thư mục này chưa có tài liệu.'}</div>` : ''}
           </div>
-        </div>
-      `;
+        </div>`;
     }
 
-    function openAddLibraryModal() {
-      openModal('Thêm Tài Liệu Vào Thư Viện', `
-        <form onsubmit="saveLibraryItem(event)" class="space-y-4 text-xs">
-          <div>
-            <label class="block font-bold text-slate-500 uppercase mb-1">Tên tài liệu</label>
-            <input id="lib-title" required placeholder="VD: Tuyển tập 50 đề thi thử Vật Lý 2026" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block font-bold text-slate-500 uppercase mb-1">Chuyên mục</label>
-              <input id="lib-cat" required placeholder="Toán / Lý / ĐGNL..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
-            </div>
-            <div>
-              <label class="block font-bold text-slate-500 uppercase mb-1">Nguồn lưu trữ</label>
-              <input id="lib-src" required value="Google Drive" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
-            </div>
-          </div>
-          <div>
-            <label class="block font-bold text-slate-500 uppercase mb-1">Đường dẫn Link tài liệu</label>
-            <input id="lib-url" required placeholder="https://docs.google.com/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
-          </div>
-          <label class="flex items-center gap-2 font-bold text-amber-600 cursor-pointer">
-            <input id="lib-req-code" type="checkbox" class="accent-amber-600" /> Yêu cầu nhập mã kích hoạt ở Gian sách mới được xem
-          </label>
-          <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm">Đăng Lên Thư Viện</button>
-        </form>
-      `, 'max-w-md');
+    function searchLibrary(e, folderId='') { e.preventDefault(); window.librarySearchQuery=document.getElementById('library-search-input')?.value || ''; renderLibraryPage(document.getElementById('main-content'), folderId ? [folderId] : []); }
+    function openAddLibraryFolderModal(parentId='') {
+      openModal('Tạo thư mục thư viện', `<form onsubmit="saveLibraryFolder(event,'${parentId}')" class="space-y-3"><label class="block text-xs font-bold">Tên thư mục</label><input id="lib-folder-title" required class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800" placeholder="Tên thư mục"/><label class="block text-xs font-bold">Quyền truy cập</label><select id="lib-folder-access" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"><option value="all">Tất cả học sinh</option><option value="selected">Chỉ học sinh được chọn</option><option value="code">Cần mã kích hoạt</option></select><input id="lib-folder-code" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800" placeholder="Mã kích hoạt (nếu cần)"/><textarea id="lib-folder-students" rows="2" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800" placeholder="ID học sinh, cách nhau dấu phẩy (nếu chọn riêng)"></textarea><button class="w-full p-3 rounded-xl bg-indigo-600 text-white font-bold">Tạo thư mục</button></form>`, 'max-w-md');
     }
+    function saveLibraryFolder(e,parentId='') { e.preventDefault(); DB.library.unshift({id:'folder_'+Date.now(),type:'folder',title:document.getElementById('lib-folder-title').value.trim(),parentId:parentId||null,accessMode:document.getElementById('lib-folder-access').value,activationCode:document.getElementById('lib-folder-code').value.trim(),allowedStudentIds:document.getElementById('lib-folder-students').value.split(',').map(x=>x.trim()).filter(Boolean),updatedAt:new Date().toISOString().slice(0,10)}); saveDB(); closeModal(); handleRoute(); }
 
-    function saveLibraryItem(e) {
-      e.preventDefault();
-      const url = document.getElementById('lib-url').value.trim();
-      DB.library.unshift({
-        id: 'lib_' + Date.now(),
-        title: document.getElementById('lib-title').value.trim(),
-        category: document.getElementById('lib-cat').value.trim(),
-        source: document.getElementById('lib-src').value.trim(),
-        url,
-        downloadUrl: url,
-        updatedAt: new Date().toISOString().slice(0, 10),
-        requiresCode: document.getElementById('lib-req-code').checked
-      });
-      saveDB();
-      closeModal();
-      showToast('Đã thêm tài liệu mới vào thư viện!', 'success');
-      handleRoute();
+    function openAddLibraryModal(parentId='') {
+      openModal('Thêm tài liệu vào thư viện', `<form onsubmit="saveLibraryItem(event,'${parentId}')" class="space-y-3 text-xs"><input id="lib-title" required placeholder="Tên tài liệu" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/><div class="grid grid-cols-2 gap-2"><input id="lib-cat" required placeholder="Chuyên mục" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/><input id="lib-src" value="Google Drive" placeholder="Nguồn" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/></div><input id="lib-url" required type="url" placeholder="Link xem tài liệu" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/><input id="lib-download-url" type="url" placeholder="Link tải trực tiếp (nếu có)" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/><label class="block font-bold">Quyền truy cập</label><select id="lib-access" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"><option value="all">Tất cả học sinh</option><option value="selected">Chỉ học sinh được chọn</option><option value="code">Cần mã kích hoạt</option></select><input id="lib-code" placeholder="Mã kích hoạt nếu chọn chế độ mã" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/><textarea id="lib-students" rows="2" placeholder="ID học sinh, cách nhau dấu phẩy (nếu chọn riêng)" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"></textarea><button class="w-full p-3 rounded-xl bg-indigo-600 text-white font-bold">Đăng tài liệu</button></form>`, 'max-w-md');
     }
-
-    function deleteLibraryItem(id) {
-      DB.library = DB.library.filter(i => i.id !== id);
-      saveDB();
-      handleRoute();
+    function saveLibraryItem(e,parentId='') { e.preventDefault(); const url=document.getElementById('lib-url').value.trim(); const accessMode=document.getElementById('lib-access').value; DB.library.unshift({id:'lib_'+Date.now(),type:'document',parentId:parentId||null,title:document.getElementById('lib-title').value.trim(),category:document.getElementById('lib-cat').value.trim(),source:document.getElementById('lib-src').value.trim(),url,downloadUrl:document.getElementById('lib-download-url').value.trim()||url,updatedAt:new Date().toISOString().slice(0,10),accessMode,activationCode:document.getElementById('lib-code').value.trim(),allowedStudentIds:document.getElementById('lib-students').value.split(',').map(x=>x.trim()).filter(Boolean),requiresCode:accessMode==='code'}); saveDB(); closeModal(); showToast('Đã thêm tài liệu vào thư viện.','success'); handleRoute(); }
+    function editLibraryPermission(id) { const item=DB.library.find(x=>x.id===id); if(!item||currentUser.role!=='admin')return; openModal('Cập nhật quyền truy cập',`<form onsubmit="saveLibraryPermission(event,'${id}')" class="space-y-3"><select id="lib-perm-mode" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"><option value="all" ${((item.accessMode|| (item.requiresCode?'code':'all'))==='all')?'selected':''}>Tất cả học sinh</option><option value="selected" ${item.accessMode==='selected'?'selected':''}>Học sinh được chọn</option><option value="code" ${item.accessMode==='code'||item.requiresCode?'selected':''}>Mã kích hoạt</option></select><input id="lib-perm-code" value="${escapeHtml(item.activationCode||'')}" placeholder="Mã kích hoạt" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/><textarea id="lib-perm-students" rows="3" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800" placeholder="ID học sinh, cách nhau dấu phẩy">${(item.allowedStudentIds||[]).join(', ')}</textarea><button class="w-full p-3 rounded-xl bg-indigo-600 text-white font-bold">Lưu quyền</button></form>`,'max-w-md'); }
+    function saveLibraryPermission(e,id) { e.preventDefault(); const x=DB.library.find(a=>a.id===id); if(!x||currentUser.role!=='admin')return; x.accessMode=document.getElementById('lib-perm-mode').value; x.requiresCode=x.accessMode==='code'; x.activationCode=document.getElementById('lib-perm-code').value.trim(); x.allowedStudentIds=document.getElementById('lib-perm-students').value.split(',').map(a=>a.trim()).filter(Boolean); saveDB(); closeModal(); handleRoute(); }
+    function unlockLibraryDocument(id) { const item=DB.library.find(x=>x.id===id); if(!item)return; if(item.requiresCode && !item.activationCode) { showToast('Tài liệu này sử dụng mã kích hoạt tại Gian sách như trước đây.','info'); navigateTo('#/bookstore'); return; } if(item.accessMode==='selected') { showToast('Tài liệu này chỉ dành cho học sinh được Admin cấp quyền.','error'); return; } openModal('Nhập mã kích hoạt',`<form onsubmit="submitLibraryCode(event,'${id}')" class="space-y-3"><input id="lib-unlock-code" required placeholder="Nhập mã kích hoạt" class="w-full p-3 rounded-xl border bg-white dark:bg-slate-800"/><button class="w-full p-3 rounded-xl bg-indigo-600 text-white font-bold">Mở tài liệu</button></form>`,'max-w-sm'); }
+    function submitLibraryCode(e,id) { e.preventDefault(); const item=DB.library.find(x=>x.id===id); const code=document.getElementById('lib-unlock-code').value.trim(); if(!item||!item.activationCode||code!==item.activationCode){showToast('Mã kích hoạt không đúng.','error');return;} const u=DB.users.find(x=>x.id===currentUser.id); u.unlockedLibraryIds=u.unlockedLibraryIds||[]; if(!u.unlockedLibraryIds.includes(id))u.unlockedLibraryIds.push(id); saveDB(); closeModal(); handleRoute(); }
+    function saveToMyLibrary(id) { const u=DB.users.find(x=>x.id===currentUser.id); u.myLibraryIds=u.myLibraryIds||[]; if(!u.myLibraryIds.includes(id))u.myLibraryIds.push(id); saveDB(); showToast('Đã lưu vào Tài liệu của tôi.','success'); handleRoute(); }
+    function showMyLibrary(e) { e?.preventDefault(); const u=DB.users.find(x=>x.id===currentUser.id); const ids=u.myLibraryIds||[]; const main=document.getElementById('main-content'); const items=DB.library.filter(x=>ids.includes(x.id) && libraryCanAccess(x,u)); main.innerHTML=`<div class="space-y-4"><div class="flex items-center justify-between"><h2 class="text-xl font-extrabold">Tài liệu của tôi</h2><a href="#/library" class="text-sm text-indigo-600">Quay lại thư viện</a></div><div class="grid md:grid-cols-2 gap-3">${items.map(x=>`<div class="p-4 rounded-xl border bg-white dark:bg-slate-900"><b>${escapeHtml(x.title)}</b><div class="flex gap-2 mt-3"><button onclick="openEmbeddedViewer('${escapeHtml(x.title)}','${escapeHtml(x.url)}','${escapeHtml(x.downloadUrl||x.url)}')" class="px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs">Xem</button><button onclick="downloadLibraryFile('${x.id}')" class="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs">Tải</button></div></div>`).join('')||'<p class="text-sm text-slate-500">Chưa lưu tài liệu nào.</p>'}</div></div>`; }
+    function resolveLibraryDownloadUrl(item) {
+      let url = String(item.downloadUrl || item.url || '').trim();
+      if (!item.downloadUrl || url === item.url) {
+        const doc = url.match(/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([^/?#]+)/i);
+        if (doc) { const fmt = doc[1].toLowerCase()==='spreadsheets'?'xlsx':doc[1].toLowerCase()==='presentation'?'pptx':'pdf'; return `https://docs.google.com/${doc[1]}/d/${doc[2]}/export?format=${fmt}`; }
+        const drive = url.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i);
+        if (drive) return `https://drive.google.com/uc?export=download&id=${drive[1]}`;
+      }
+      return url;
     }
+    function downloadLibraryFile(id) { const item=DB.library.find(x=>x.id===id); if(!item)return; const u=DB.users.find(x=>x.id===currentUser.id)||currentUser; if(!libraryCanAccess(item,u)){showToast('Bạn chưa có quyền tải tài liệu này.','error');return;} const a=document.createElement('a'); a.href=resolveLibraryDownloadUrl(item); a.download=''; a.rel='noopener'; a.style.display='none'; document.body.appendChild(a); a.click(); a.remove(); }
+    function deleteLibraryItem(id) { if(currentUser.role!=='admin')return; const removeIds=new Set([id]); let changed=true; while(changed){changed=false; DB.library.forEach(x=>{if(removeIds.has(x.parentId)&&!removeIds.has(x.id)){removeIds.add(x.id);changed=true;}});} DB.library=DB.library.filter(x=>!removeIds.has(x.id)); saveDB(); handleRoute(); }
 
     /* =========================================================================
        11. PHÒNG LIVE (#/live):
@@ -5735,18 +5699,9 @@
     ========================================================================= */
     function renderForumPage(container) {
       const isAdmin = currentUser.role === 'admin';
-      const students = DB.users.filter(u => u.role === 'student');
-      const selectedChatPartnerId = isAdmin ? (window._adminChatTarget || (students[0] && students[0].id)) : 'u_admin';
-      const partner = DB.users.find(u => u.id === selectedChatPartnerId);
-
-      const chatHistory = DB.directMessages.filter(m =>
-        (m.fromId === currentUser.id && m.toId === selectedChatPartnerId) ||
-        (m.fromId === selectedChatPartnerId && m.toId === currentUser.id)
-      );
-
       container.innerHTML = `
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div class="lg:col-span-7 space-y-5">
+          <div class="lg:col-span-12 space-y-5">
             <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <h2 class="text-base font-extrabold text-slate-800 dark:text-white mb-3 text-center sm:text-left"><i class="fa-solid fa-pen-nib text-indigo-600 mr-1.5"></i>Đăng Bài Thảo Luận / Hỏi Đáp Bài Tập</h2>
               <form onsubmit="createForumPost(event)" class="space-y-3">
@@ -5820,50 +5775,10 @@
             </div>
           </div>
 
-          <!-- Cột Phải (5 cột): Nhắn tin 1-1 -->
-          <div class="lg:col-span-5">
-            ${(!isAdmin && DB.settings.featureMaintenance?.chat) ? renderFeatureMaintenanceNotice('Chat 1-1') : `
-            <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col h-[720px] sticky top-20 overflow-hidden">
-              <div class="p-5 border-b border-slate-100 dark:border-slate-800 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white">
-                <div class="flex items-center justify-between gap-3"><div><div class="text-sm font-extrabold uppercase tracking-wide"><i class="fa-solid fa-comments mr-2"></i>EduMaster Direct</div><div class="text-[11px] text-indigo-100 mt-1">Kênh trao đổi riêng tư • Đồng bộ thời gian thực</div></div><span class="px-2.5 py-1 rounded-full bg-white/15 text-[10px] font-bold"><i class="fa-solid fa-circle text-emerald-300 mr-1"></i>Trực tuyến</span></div>
-                ${isAdmin ? `
-                  <select onchange="window._adminChatTarget=this.value; handleRoute();" class="w-full mt-1 px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-800 text-xs font-bold">
-                    ${students.map(s => `<option value="${s.id}" ${s.id === selectedChatPartnerId ? 'selected' : ''}>Trò chuyện với: ${s.name} (${s.email})</option>`).join('')}
-                  </select>
-                ` : `
-                  <div class="text-sm font-extrabold text-white">Trò chuyện trực tiếp với Admin</div>
-                `}
-              </div>
 
-              <div id="dm-chat-box" class="flex-1 p-4 overflow-y-auto space-y-3">
-                ${chatHistory.length ? chatHistory.map(m => {
-                  const isMine = m.fromId === currentUser.id;
-                  return `
-                    <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
-                      <div class="max-w-[82%] px-4 py-2.5 rounded-2xl text-xs ${isMine ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-none'}">
-                        <div class="font-bold text-[10px] opacity-80 mb-0.5">${escapeHtml(m.fromName)} • ${escapeHtml(m.time)}</div>
-                        <div class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</div>
-                      </div>
-                    </div>
-                  `;
-                }).join('') : `<div class="text-center text-xs text-slate-400 py-12">Hãy gửi tin nhắn để trao đổi riêng với ${partner ? partner.name : 'Admin'}.</div>`}
-              </div>
-
-              ${partner ? `
-                <form onsubmit="sendDirectMessage(event, '${partner.id}')" class="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
-                  <div class="flex gap-2 items-end"><textarea id="dm-text-input" required rows="2" maxlength="2000" placeholder="Viết tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.form.requestSubmit();}" class="flex-1 resize-none px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-indigo-500"></textarea>
-                  <button type="submit" class="h-11 px-5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-extrabold shadow-lg hover:shadow-indigo-500/25"><i class="fa-solid fa-paper-plane mr-1"></i>Gửi</button></div>
-                  <div class="text-[10px] text-slate-400 mt-2">Tin nhắn chỉ hiển thị giữa hai tài khoản trong cuộc trò chuyện này.</div>
-                </form>
-              ` : ''}
-            </div>
-            `}
-          </div>
         </div>
       `;
 
-      const dmBox = document.getElementById('dm-chat-box');
-      if (dmBox) dmBox.scrollTop = dmBox.scrollHeight;
     }
 
     function createForumPost(e) {
@@ -6365,7 +6280,6 @@
                 <div class="p-4 rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 space-y-3">
                   <div class="font-extrabold text-amber-800 dark:text-amber-300"><i class="fa-solid fa-toggle-on mr-1"></i>Khóa / mở từng tính năng cho học sinh</div>
                   <label class="flex items-center gap-2 font-bold cursor-pointer"><input id="set-maint-exam" type="checkbox" ${DB.settings.featureMaintenance?.exam ? 'checked' : ''} class="accent-rose-600" /> Phòng thi thử — hiển thị “Tính năng này đang được cập nhật”</label>
-                  <label class="flex items-center gap-2 font-bold cursor-pointer"><input id="set-maint-chat" type="checkbox" ${DB.settings.featureMaintenance?.chat ? 'checked' : ''} class="accent-rose-600" /> Chat 1-1 — hiển thị thông báo bảo trì</label>
                   <p class="text-[10px] text-slate-500">Chỉ áp dụng cho học sinh; Admin vẫn truy cập để kiểm tra và quản trị.</p>
                 </div>
                 <div class="grid grid-cols-3 gap-2">
@@ -6636,7 +6550,6 @@
       DB.settings.antiRightClick = document.getElementById('set-rightclick').checked;
       DB.settings.featureMaintenance = DB.settings.featureMaintenance || { exam: false, chat: false };
       DB.settings.featureMaintenance.exam = document.getElementById('set-maint-exam').checked;
-      DB.settings.featureMaintenance.chat = document.getElementById('set-maint-chat').checked;
       DB.settings.countdowns.tnthpt = document.getElementById('set-cd-tn').value;
       DB.settings.countdowns.vact = document.getElementById('set-cd-vact').value;
       DB.settings.countdowns.tsa = document.getElementById('set-cd-tsa').value;
