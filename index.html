@@ -954,6 +954,8 @@
     let firebaseWriteQueue = Promise.resolve();
     let firebaseUnsubscribe = null;
     let lastCommittedDB = null;
+    let pendingLocalWrites = 0;
+    let remoteUpdateDeferred = false;
     let recoveryBackupTimer = null;
     const RECOVERY_KEEP_LIMIT = 20;
     const AUTO_BACKUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -1044,42 +1046,82 @@
       return record;
     }
 
-    // Lưu cache trước; trên cloud, lưu phiên bản cũ thành công rồi mới cập nhật dữ liệu chính.
-    // Nhờ vậy có thể phục hồi trạng thái ngay trước khi xóa/sửa nhầm.
+    // Lưu theo hàng đợi tuần tự. Chụp payload ngay tại thời điểm gọi để tránh
+    // các lần sửa sau làm thay đổi payload của một lần lưu đang chờ.
+    // Ghi dữ liệu chính trước; backup là tác vụ phụ, không được chặn lần lưu chính.
     function saveDB() {
+      let payload;
       try {
-        localStorage.setItem(DB_KEY, JSON.stringify(DB));
+        payload = cloneDBValue(DB);
+        localStorage.setItem(DB_KEY, JSON.stringify(payload));
       } catch (err) {
-        console.error('Không thể lưu cache cục bộ:', err);
-        setFirebaseStatus('Không lưu được bộ nhớ trình duyệt', 'error');
-      }
-
-      if (isRemoteSyncing) return firebaseWriteQueue;
-      if (!firebaseReady) {
-        setFirebaseStatus('Chưa kết nối Firebase — thay đổi chỉ lưu trên máy này', 'error');
+        console.error('Không thể tạo/lưu bản dữ liệu cục bộ:', err);
+        setFirebaseStatus('Không thể lưu dữ liệu cục bộ: ' + (err.message || 'Lỗi bộ nhớ'), 'error');
         return Promise.resolve(false);
       }
 
-      firebaseWriteQueue = firebaseWriteQueue.catch(() => {}).then(async () => {
-        const payload = cloneDBValue(DB);
+      if (isRemoteSyncing) return Promise.resolve(true);
+      if (!firebaseReady) {
+        setFirebaseStatus('Firebase chưa sẵn sàng — dữ liệu hiện chỉ nằm trên thiết bị này', 'error');
+        return Promise.resolve(false);
+      }
+
+      pendingLocalWrites++;
+      setFirebaseStatus('Đang lưu dữ liệu lên Firebase…', 'pending');
+
+      firebaseWriteQueue = firebaseWriteQueue.catch(() => false).then(async () => {
         const previous = lastCommittedDB ? cloneDBValue(lastCommittedDB) : null;
-        const changed = !previous || JSON.stringify(previous) !== JSON.stringify(payload);
-        setFirebaseStatus('Đang bảo vệ phiên bản và lưu Firebase…', 'pending');
         try {
-          // Bản trước được cất trước khi ghi bản mới. Nếu backup thất bại, không tiếp tục ghi đè.
-          if (previous && changed) {
-            await createRecoverySnapshot(previous, 'Tự động trước khi cập nhật dữ liệu');
-          }
           await set(dbRef, payload);
           lastCommittedDB = cloneDBValue(payload);
-          setFirebaseStatus('Đã lưu Firebase và bảo vệ phiên bản trước', 'success');
+
+          // Không để lỗi kho backup làm hủy một lần lưu dữ liệu chính đã thành công.
+          if (previous && JSON.stringify(previous) !== JSON.stringify(payload)) {
+            try {
+              await createRecoverySnapshot(previous, 'Tự động trước khi cập nhật dữ liệu');
+            } catch (backupErr) {
+              console.warn('Dữ liệu chính đã lưu nhưng backup gặp lỗi:', backupErr);
+              setFirebaseStatus('Đã lưu dữ liệu chính; sao lưu lịch sử gặp lỗi: ' + (backupErr.code || backupErr.message), 'pending');
+              return true;
+            }
+          }
+
+          setFirebaseStatus('Đã lưu thành công lên Firebase', 'success');
           return true;
         } catch (err) {
-          console.error('Firebase save/recovery failed:', err);
-          setFirebaseStatus(`Lưu/bảo vệ dữ liệu thất bại: ${err.code || err.message || 'Không xác định'}`, 'error');
+          console.error('Firebase save failed:', err);
+          setFirebaseStatus(`LƯU FIREBASE THẤT BẠI: ${err.code || err.message || 'Không xác định'} — chưa xác nhận dữ liệu trên cloud`, 'error');
           return false;
         }
+      }).finally(async () => {
+        pendingLocalWrites = Math.max(0, pendingLocalWrites - 1);
+        if (pendingLocalWrites === 0 && remoteUpdateDeferred && firebaseReady) {
+          remoteUpdateDeferred = false;
+          try {
+            const latest = await get(dbRef);
+            if (latest.exists()) {
+              const normalized = normalizeDB(latest.val());
+              if (JSON.stringify(normalized) !== JSON.stringify(DB)) {
+                DB = normalized;
+                lastCommittedDB = cloneDBValue(normalized);
+                localStorage.setItem(DB_KEY, JSON.stringify(DB));
+                if (currentUser) {
+                  const updatedUser = DB.users.find(u => u.id === currentUser.id);
+                  if (updatedUser) currentUser = updatedUser;
+                  if (!activeExamSession && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+                    handleRoute();
+                  } else {
+                    updateHeaderUI();
+                  }
+                }
+              }
+            }
+          } catch (refreshErr) {
+            console.warn('Không thể đối chiếu lại dữ liệu Firebase sau khi ghi:', refreshErr);
+          }
+        }
       });
+
       return firebaseWriteQueue;
     }
 
@@ -1196,6 +1238,11 @@
         firebaseUnsubscribe = onValue(dbRef, (remoteSnapshot) => {
           const val = remoteSnapshot.val();
           if (!val || isRemoteSyncing) return;
+          // Không áp snapshot đang đến giữa lúc có lần ghi cục bộ chưa hoàn tất.
+          if (pendingLocalWrites > 0) {
+            remoteUpdateDeferred = true;
+            return;
+          }
           const normalized = normalizeDB(val);
           if (JSON.stringify(normalized) === JSON.stringify(DB)) return;
 
@@ -1608,12 +1655,15 @@
       } catch(err){showToast(`Liên kết đăng nhập không hợp lệ hoặc đã hết hạn: ${err.message}`,'error');}
     }
 
-    function loginSuccess(user) {
+    async function loginSuccess(user) {
       currentUser = user;
       user.online = true;
       sessionStorage.setItem('EDUMASTER_CURRENT_UID', user.id);
       addAuditLog(user.name, 'Đăng nhập vào hệ thống');
-      saveDB();
+      const persisted = await saveDB();
+      if (!persisted) {
+        showToast('Đăng nhập được nhưng chưa xác nhận lưu trạng thái lên Firebase. Hãy kiểm tra kết nối và quyền Database.', 'warning');
+      }
 
       document.getElementById('auth-view').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('hidden');
@@ -6702,6 +6752,14 @@
     document.addEventListener('contextmenu', e => {
       if (DB.settings && DB.settings.antiRightClick) {
         e.preventDefault();
+      }
+    });
+
+    // Cập nhật cache khi tab chuyển nền; không phụ thuộc beforeunload để ghi Cloud.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && DB) {
+        try { localStorage.setItem(DB_KEY, JSON.stringify(DB)); }
+        catch (err) { console.warn('Không thể cập nhật cache khi ẩn trang:', err); }
       }
     });
 
