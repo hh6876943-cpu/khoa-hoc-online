@@ -117,10 +117,18 @@
       right: 0;
       bottom: 0;
       z-index: 35;
-      opacity: 0.96;
-      transition: opacity 0.25s ease;
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.3s ease, transform 0.3s ease;
     }
-    .group-player:hover .yt-controls-dock { opacity: 1; }
+    .group-player.yt-controls-hidden .yt-controls-dock {
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+    }
+    .group-player.yt-controls-hidden {
+      cursor: none;
+    }
     .custom-video-controls {
       background: linear-gradient(to top, rgba(2,6,23,0.98), rgba(15,23,42,0.92));
       padding: 12px 14px;
@@ -504,7 +512,7 @@
   </div>
 
   <!-- ==================== BONG BÓNG CHAT NỔI DƯỚI GÓC ==================== -->
-  <div id="floating-chat-root" class="hidden fixed bottom-5 right-5 z-[8500] flex flex-col items-end gap-3">
+  <div id="floating-chat-root" class="fixed bottom-5 right-5 z-[8500] flex flex-col items-end gap-3">
     <div id="floating-chat-box" class="hidden w-[92vw] sm:w-[390px] h-[500px] bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 flex-col overflow-hidden"></div>
     <button onclick="toggleFloatingChat()" class="relative w-14 h-14 rounded-full bg-gradient-to-br from-sky-500 via-indigo-600 to-violet-600 text-white shadow-2xl shadow-indigo-500/40 hover:scale-105 transition flex items-center justify-center text-2xl" title="Chat trực tiếp với Admin & Giáo viên">
       <i class="fa-solid fa-comments"></i>
@@ -2048,7 +2056,9 @@
       document.getElementById('app-shell').classList.remove('hidden');
       document.getElementById('app-shell').classList.add('flex');
 
+      updateStudyStreakAndDailyTask();
       updateHeaderUI();
+      renderFloatingChatWidget();
       if (user.role !== 'admin') { const pop=(DB.popups||[]).find(x=>x.active && canViewPopup(x, user) && !sessionStorage.getItem('EDU_POPUP_SEEN_'+x.id)); if(pop){sessionStorage.setItem('EDU_POPUP_SEEN_'+pop.id,'1');setTimeout(()=>openPopupFrame(pop.title,pop.url),500);} }
       if (!window.location.hash || window.location.hash === '#/') {
         window.location.hash = '#/home';
@@ -2066,7 +2076,7 @@
       }
       currentUser = null;
       isFloatingChatOpen = false;
-      document.getElementById('floating-chat-root')?.classList.add('hidden');
+      renderFloatingChatWidget();
       sessionStorage.removeItem('EDUMASTER_CURRENT_UID');
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('flex');
@@ -2200,6 +2210,7 @@
       if (currentVideoState.timerRef) clearInterval(currentVideoState.timerRef);
 
       updateHeaderUI();
+      renderFloatingChatWidget();
       const hash = window.location.hash || '#/home';
       const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
       const section = parts[0] || 'home';
@@ -3445,6 +3456,11 @@
                           <span class="text-xs font-bold truncate">${les.title}</span>
                         </a>
                         <div class="flex items-center gap-1.5 shrink-0">
+                          ${(() => {
+                            const lv = (les.videos || [])[0];
+                            const lp = lv && user.videoProgress ? user.videoProgress[lv.id] : null;
+                            return lp && lp.percent > 0 ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 ${isCurrent ? 'text-white bg-white/20' : 'text-emerald-600 dark:text-emerald-300'} text-[10px] font-extrabold">${lp.percent}%</span>` : '';
+                          })()}
                           <span class="text-[10px] opacity-80">${les.duration || '45p'}</span>
                           <button onclick="copyShareLink('${lesUrl}')" title="Sao chép link bài học" class="w-6 h-6 rounded-lg ${isCurrent ? 'bg-indigo-500 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-500'} flex items-center justify-center">
                             <i class="fa-solid fa-link text-[10px]"></i>
@@ -3501,15 +3517,54 @@
       return (match && match[2].length === 11) ? match[2] : null;
     }
 
+    let videoControlsHideTimer = null;
+    function showVideoControlsNow(wrapper) {
+      if (!wrapper) return;
+      wrapper.classList.remove('yt-controls-hidden');
+      clearTimeout(videoControlsHideTimer);
+      if (currentVideoState.isPlaying) {
+        videoControlsHideTimer = setTimeout(() => {
+          if (currentVideoState.isPlaying) wrapper.classList.add('yt-controls-hidden');
+        }, 2500);
+      }
+    }
+    function bindAutoHideVideoControls(wrapperId) {
+      const wrapper = document.getElementById(wrapperId);
+      if (!wrapper) return;
+      const wake = () => showVideoControlsNow(wrapper);
+      wrapper.onmousemove = wake;
+      wrapper.onmouseenter = wake;
+      wrapper.ontouchstart = wake;
+      wrapper.onpointerdown = wake;
+      wrapper.onmouseleave = () => {
+        clearTimeout(videoControlsHideTimer);
+        if (currentVideoState.isPlaying) {
+          videoControlsHideTimer = setTimeout(() => {
+            if (currentVideoState.isPlaying) wrapper.classList.add('yt-controls-hidden');
+          }, 800);
+        }
+      };
+      showVideoControlsNow(wrapper);
+    }
+
     function onPlayerStateChange(event) {
       const btnPlay = document.getElementById('btnPlayPause');
+      const wrapper = document.getElementById('protected-video-wrapper') || document.getElementById('exam-res-video-wrapper') || document.getElementById('exam-review-video-wrapper') || document.getElementById('trial-video-wrapper');
       if (event.data === window.YT?.PlayerState?.PLAYING) {
         currentVideoState.isPlaying = true;
         if (btnPlay) btnPlay.innerHTML = '<i class="fa-solid fa-pause"></i>';
         startProgressLoop();
+        showVideoControlsNow(wrapper);
       } else {
         currentVideoState.isPlaying = false;
         if (btnPlay) btnPlay.innerHTML = '<i class="fa-solid fa-play"></i>';
+        if (wrapper) wrapper.classList.remove('yt-controls-hidden');
+        clearTimeout(videoControlsHideTimer);
+        if (ytPlayerInstance && typeof ytPlayerInstance.getCurrentTime === 'function' && typeof ytPlayerInstance.getDuration === 'function') {
+          try {
+            saveCurrentVideoProgress(ytPlayerInstance.getCurrentTime() || 0, ytPlayerInstance.getDuration() || 0, true);
+          } catch (_) {}
+        }
       }
     }
 
@@ -3643,6 +3698,7 @@
         wrapper.insertAdjacentHTML('beforeend', `<div class="yt-controls-dock">${controlsHtml}</div>`);
       }
 
+      bindAutoHideVideoControls(wrapperId);
       const ytId = extractYouTubeId(mediaUrl);
       const controlsEl = document.getElementById('customControls');
 
@@ -3658,7 +3714,15 @@
             events: {
               onReady: (ev) => {
                 try { ev.target.setVolume(100); } catch (_) {}
+                if (savedProg && savedProg.currentTime > 5 && savedProg.percent < 95) {
+                  try {
+                    ev.target.seekTo(savedProg.currentTime, true);
+                    showToast(`Đã tự động khôi phục tiến độ xem tại ${formatSeconds(savedProg.currentTime)} (${savedProg.percent}%)`, 'info');
+                    document.getElementById('resume-video-pill')?.remove();
+                  } catch (_) {}
+                }
                 startProgressLoop();
+                bindAutoHideVideoControls(wrapperId);
               },
               onStateChange: onPlayerStateChange
             }
@@ -4150,6 +4214,7 @@
         seconds: Number(document.getElementById('note-sec-input').value),
         note: document.getElementById('note-text-input').value.trim()
       });
+      updateStudyStreakAndDailyTask('postedNoteOrForum');
       saveDB();
       closeModal();
       showToast('Đã lưu ghi chú tại mốc thời gian!', 'success');
@@ -7485,6 +7550,7 @@
         hearts: [],
         comments: []
       });
+      updateStudyStreakAndDailyTask('postedNoteOrForum');
       saveDB();
       showToast('Đã đăng bài viết lên diễn đàn!', 'success');
       handleRoute();
@@ -7506,6 +7572,7 @@
       const post = DB.forumPosts.find(p => p.id === postId);
       if (!post || !input.value.trim()) return;
       post.comments.push({ id: 'c_' + Date.now(), user: currentUser.name, text: input.value.trim(), time: 'Vừa xong' });
+      updateStudyStreakAndDailyTask('postedNoteOrForum');
       saveDB();
       handleRoute();
     }
@@ -7651,8 +7718,33 @@
       const root = document.getElementById('floating-chat-root');
       const box = document.getElementById('floating-chat-box');
       const badge = document.getElementById('floating-chat-badge');
-      if (!root || !box || !currentUser) return;
+      if (!root || !box) return;
       root.classList.remove('hidden');
+      if (!currentUser) {
+        if (badge) badge.classList.add('hidden');
+        if (!isFloatingChatOpen) {
+          box.classList.add('hidden');
+          box.classList.remove('flex');
+          return;
+        }
+        box.classList.remove('hidden');
+        box.classList.add('flex');
+        box.innerHTML = `
+          <div class="px-4 py-3 bg-gradient-to-r from-sky-600 to-indigo-600 text-white flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2"><i class="fa-solid fa-comments"></i><span class="text-xs font-extrabold">Hỗ Trợ Admin & Giáo Viên</span></div>
+            <button type="button" onclick="toggleFloatingChat(false)" class="w-7 h-7 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center text-xs"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="flex-1 p-6 flex flex-col items-center justify-center text-center space-y-4 bg-slate-50 dark:bg-slate-900">
+            <div class="w-16 h-16 rounded-2xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 flex items-center justify-center text-2xl"><i class="fa-solid fa-user-tie"></i></div>
+            <div class="space-y-1">
+              <div class="text-sm font-extrabold text-slate-900 dark:text-white">Chat 1-1 với Admin & Giáo viên</div>
+              <p class="text-xs text-slate-500">Đăng nhập tài khoản học sinh để nhắn tin trực tiếp với Admin hoặc Giáo viên bộ môn được cấp quyền.</p>
+            </div>
+            <button type="button" onclick="toggleFloatingChat(false); showAuthScreen('login');" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow">Đăng nhập ngay</button>
+          </div>
+        `;
+        return;
+      }
 
       const partners = isStaff()
         ? DB.users.filter(u => u.id !== currentUser.id)
@@ -8661,6 +8753,7 @@
     function saveCart() {
       try { localStorage.setItem(CART_KEY, JSON.stringify(cartItems)); } catch (_) {}
       updateCartBadges();
+      renderFloatingChatWidget();
     }
 
     function updateCartBadges() {
@@ -8796,6 +8889,7 @@
       const backBtn = document.getElementById('auth-back-landing-btn');
       if (backBtn) backBtn.classList.toggle('hidden', Boolean(DB.settings?.lockHomePage));
       switchAuthTab(tab);
+      renderFloatingChatWidget();
     }
 
     function showPublicLanding() {
