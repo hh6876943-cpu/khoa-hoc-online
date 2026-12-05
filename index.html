@@ -1286,6 +1286,22 @@
       `;
     }
 
+    function isMediaPlaybackActiveInDOM() {
+      if (document.fullscreenElement) return true;
+      const vidWrap = document.getElementById('protected-video-wrapper');
+      if (vidWrap && ytPlayerInstance && typeof ytPlayerInstance.getPlayerState === 'function') {
+        try {
+          const st = ytPlayerInstance.getPlayerState();
+          // PLAYING (1), BUFFERING (3), PAUSED (2), CUED (5) -> giữ nguyên DOM để không phát lại từ đầu
+          if (st === 1 || st === 2 || st === 3 || st === 5) return true;
+        } catch (_) {}
+      }
+      if (document.getElementById('live-embed-iframe') || document.getElementById('live-direct-video')) {
+        return true;
+      }
+      return false;
+    }
+
     function setFirebaseStatus(message, state = 'pending') {
       const statusEl = document.getElementById('firebase-status-text');
       if (!statusEl) return;
@@ -1453,11 +1469,10 @@
                   if (currentUser) {
                     const updatedUser = DB.users.find(u => u.id === currentUser.id);
                     if (updatedUser) currentUser = updatedUser;
-                    if (!activeExamSession && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+                    if (!activeExamSession && !isMediaPlaybackActiveInDOM() && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
                       handleRoute();
                     } else {
-                      updateStudyStreakAndDailyTask();
-      updateHeaderUI();
+                      updateHeaderUI();
                     }
                   }
                 }
@@ -1607,7 +1622,8 @@
             return;
           }
           const normalized = normalizeDB(val);
-          if (JSON.stringify(normalized) === JSON.stringify(DB)) return;
+          const normStr = JSON.stringify(normalized);
+          if (normStr === JSON.stringify(DB) || (lastCommittedDB && normStr === JSON.stringify(lastCommittedDB))) return;
 
           isRemoteSyncing = true;
           try {
@@ -1617,8 +1633,8 @@
             if (currentUser) {
               const updatedUser = DB.users.find(u => u.id === currentUser.id);
               if (updatedUser) currentUser = updatedUser;
-              // Tránh làm gián đoạn khi học sinh đang thi hoặc đang nhập liệu.
-              if (!activeExamSession && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+              // Tránh làm gián đoạn khi học sinh đang thi, đang xem video/live hoặc đang nhập liệu.
+              if (!activeExamSession && !isMediaPlaybackActiveInDOM() && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
                 handleRoute();
               } else {
                 updateHeaderUI();
@@ -3489,15 +3505,16 @@
       const btnPlay = document.getElementById('btnPlayPause');
       if (event.data === window.YT?.PlayerState?.PLAYING) {
         currentVideoState.isPlaying = true;
-        if (btnPlay) btnPlay.innerHTML = '⏸ Tạm dừng';
+        if (btnPlay) btnPlay.innerHTML = '<i class="fa-solid fa-pause"></i>';
         startProgressLoop();
       } else {
         currentVideoState.isPlaying = false;
-        if (btnPlay) btnPlay.innerHTML = '▶ Phát';
+        if (btnPlay) btnPlay.innerHTML = '<i class="fa-solid fa-play"></i>';
       }
     }
 
     let lastSavedProgressAt = 0;
+    let lastFirebaseProgressAt = 0;
 
     function saveCurrentVideoProgress(currentTime, duration, force = false) {
       if (!currentUser || !currentVideoState.videoId || !duration || duration <= 0) return;
@@ -3518,7 +3535,11 @@
       };
       if (pct >= 20) updateStudyStreakAndDailyTask('watchedVideo');
       currentUser = user;
-      saveDB();
+      try { localStorage.setItem(DB_KEY, JSON.stringify(DB)); } catch (_) {}
+      if (force || now - lastFirebaseProgressAt >= 20000) {
+        lastFirebaseProgressAt = now;
+        saveDB();
+      }
     }
 
     function startProgressLoop() {
@@ -3586,31 +3607,32 @@
 
       const controlsHtml = `
         <div class="custom-video-controls" id="customControls">
-          <button type="button" class="ctrl-btn" id="btnPlayPause" onclick="customPlayPause()" title="Phát / Tạm dừng">▶ Phát</button>
-          <button type="button" class="ctrl-btn" onclick="customSeek(-10)" title="Lùi 10 giây">⏮ -10s</button>
-          <button type="button" class="ctrl-btn" onclick="customSeek(10)" title="Tiến 10 giây">+10s ⏭</button>
+          <button type="button" class="ctrl-btn" id="btnPlayPause" onclick="customPlayPause()" title="Phát / Tạm dừng"><i class="fa-solid fa-play"></i></button>
+          <button type="button" class="ctrl-btn" onclick="customSeek(-10)" title="Lùi 10 giây"><i class="fa-solid fa-rotate-left"></i> 10</button>
+          <button type="button" class="ctrl-btn" onclick="customSeek(10)" title="Tiến 10 giây">10 <i class="fa-solid fa-rotate-right"></i></button>
           <span id="customCurrentTime" class="text-[11px] font-mono text-sky-300">00:00</span>
           <div class="progress-container" onclick="customSeekToPercent(event)" title="Nhấp vào thanh để tua đến vị trí">
             <div class="progress-bar"><div class="progress-fill" id="customProgressFill" style="width:${initialPct}%"></div></div>
           </div>
           <span id="customDurationTime" class="text-[11px] font-mono text-slate-400">00:00</span>
           <span id="customWatchedPct" class="px-2 py-0.5 rounded bg-emerald-600/80 text-white text-[10px] font-extrabold">${initialPct}%</span>
-          <input type="range" class="volume-bar" min="0" max="100" value="100" oninput="customVolume(this.value)" title="Âm lượng">
+          <button type="button" class="ctrl-btn" id="btnMuteToggle" onclick="customToggleMute()" title="Tắt / Bật tiếng"><i class="fa-solid fa-volume-high"></i></button>
+          <input type="range" class="volume-bar" id="customVolumeRange" min="0" max="100" value="100" oninput="customVolume(this.value)" title="Âm lượng">
           <select class="speed-select" onchange="customSpeed(this.value)" title="Tốc độ phát">
-            <option value="0.5">0.5x</option>
-            <option value="0.75">0.75x</option>
-            <option value="1.0" selected>1.0x</option>
-            <option value="1.25">1.25x</option>
-            <option value="1.5">1.5x</option>
-            <option value="2.0">2.0x</option>
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1.0" selected>1.0×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2.0">2.0×</option>
           </select>
           <select class="quality-select" onchange="customQuality(this.value)" title="Chất lượng">
-            <option value="hd1080" selected>1080p HD</option>
-            <option value="hd720">720p HD</option>
-            <option value="medium">480p SD</option>
+            <option value="hd1080" selected>1080</option>
+            <option value="hd720">720</option>
+            <option value="medium">480</option>
           </select>
-          ${showNoteButton ? `<button type="button" class="ctrl-btn" style="background:#059669" onclick="openAddTimestampNoteModal()">📝 Ghi chú</button>` : ''}
-          <button type="button" class="ctrl-btn" onclick="customToggleFullscreen('${wrapperId}')" title="Toàn màn hình">⛶ Toàn màn hình</button>
+          ${showNoteButton ? `<button type="button" class="ctrl-btn" style="background:#059669" onclick="openAddTimestampNoteModal()" title="Ghi chú tại mốc video"><i class="fa-solid fa-bookmark"></i></button>` : ''}
+          <button type="button" class="ctrl-btn" id="btnFullscreenToggle" onclick="customToggleFullscreen('${wrapperId}')" title="Toàn màn hình"><i class="fa-solid fa-expand"></i></button>
         </div>
       `;
 
@@ -3680,7 +3702,30 @@
       const duration = ytPlayerInstance.getDuration();
       if (duration > 0) ytPlayerInstance.seekTo((clickX / rect.width) * duration, true);
     }
-    function customVolume(val) { if (ytPlayerInstance && typeof ytPlayerInstance.setVolume === 'function') ytPlayerInstance.setVolume(Number(val)); }
+    function customVolume(val) {
+      const v = Number(val);
+      if (ytPlayerInstance && typeof ytPlayerInstance.setVolume === 'function') {
+        ytPlayerInstance.setVolume(v);
+        if (v > 0 && typeof ytPlayerInstance.unMute === 'function') ytPlayerInstance.unMute();
+      }
+      const btnMute = document.getElementById('btnMuteToggle');
+      if (btnMute) btnMute.innerHTML = v === 0 ? '<i class="fa-solid fa-volume-xmark"></i>' : '<i class="fa-solid fa-volume-high"></i>';
+    }
+    function customToggleMute() {
+      if (!ytPlayerInstance || typeof ytPlayerInstance.isMuted !== 'function') return;
+      const btnMute = document.getElementById('btnMuteToggle');
+      const range = document.getElementById('customVolumeRange');
+      if (ytPlayerInstance.isMuted()) {
+        ytPlayerInstance.unMute();
+        const vol = ytPlayerInstance.getVolume() || 100;
+        if (range) range.value = vol;
+        if (btnMute) btnMute.innerHTML = '<i class="fa-solid fa-volume-high"></i>';
+      } else {
+        ytPlayerInstance.mute();
+        if (range) range.value = 0;
+        if (btnMute) btnMute.innerHTML = '<i class="fa-solid fa-volume-xmark"></i>';
+      }
+    }
     function customSpeed(val) { if (ytPlayerInstance && typeof ytPlayerInstance.setPlaybackRate === 'function') ytPlayerInstance.setPlaybackRate(parseFloat(val)); }
     function customQuality(val) { if (ytPlayerInstance && typeof ytPlayerInstance.setPlaybackQuality === 'function') ytPlayerInstance.setPlaybackQuality(val); }
     function customToggleFullscreen(wrapperId = 'protected-video-wrapper') {
@@ -8910,7 +8955,7 @@
       saveScheduleEvent,
       deleteScheduleEvent,
       openEmbeddedViewer,
-      extractYouTubeId, playMediaContent, onPlayerStateChange, customPlayPause, customSeek, customSeekToPercent, customVolume, customSpeed, customQuality, customToggleFullscreen,
+      extractYouTubeId, playMediaContent, onPlayerStateChange, customPlayPause, customSeek, customSeekToPercent, customVolume, customToggleMute, customSpeed, customQuality, customToggleFullscreen,
       canUserAccessChatGroup, openZaloGroup, sendGroupMessage, openCreateChatGroupModal, saveNewChatGroup, deleteChatGroup,
       toggleFloatingChat, selectFloatingPartner, sendFloatingChatMsg, renderFloatingChatWidget,
       addToCart, removeFromCart, openCartModal, submitCartCheckout, openTrialPreviewModal, showAuthScreen, showPublicLanding, renderPublicLandingContent,
