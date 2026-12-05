@@ -104,6 +104,23 @@
       75% { top: 72%; left: 52%; opacity: 0.5; }
       100% { top: 14%; left: 10%; opacity: 0.3; }
     }
+    #protected-video-wrapper:fullscreen,
+    #exam-res-video-wrapper:fullscreen,
+    #exam-review-video-wrapper:fullscreen {
+      width: 100vw !important;
+      height: 100vh !important;
+      background: #000 !important;
+    }
+    .yt-controls-dock {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 35;
+      opacity: 0.96;
+      transition: opacity 0.25s ease;
+    }
+    .group-player:hover .yt-controls-dock { opacity: 1; }
     .custom-video-controls {
       background: linear-gradient(to top, rgba(2,6,23,0.98), rgba(15,23,42,0.92));
       padding: 12px 14px;
@@ -934,7 +951,11 @@
         savedLibraryIds: Array.isArray(u.savedLibraryIds) ? u.savedLibraryIds : [],
         unlockedLiveIds: Array.isArray(u.unlockedLiveIds) ? u.unlockedLiveIds : [],
         badges: Array.isArray(u.badges) ? u.badges : [],
-        scheduleEvents: Array.isArray(u.scheduleEvents) ? u.scheduleEvents : []
+        scheduleEvents: Array.isArray(u.scheduleEvents) ? u.scheduleEvents : [],
+        videoProgress: (u.videoProgress && typeof u.videoProgress === 'object') ? u.videoProgress : {},
+        streak: (u.streak && typeof u.streak === 'object') ? u.streak : { count: 1, lastActiveDate: '', bestStreak: 1 },
+        dailyTasks: (u.dailyTasks && typeof u.dailyTasks === 'object') ? u.dailyTasks : { date: '', watchedVideo: false, completedExam: false, postedNoteOrForum: false },
+        teacherPermissions: (u.teacherPermissions && typeof u.teacherPermissions === 'object') ? u.teacherPermissions : {}
       })) : base.users;
 
       // Chuẩn hóa 4 cấp độ khóa học
@@ -970,7 +991,10 @@
         allowedCourseIds: Array.isArray(r.allowedCourseIds) ? r.allowedCourseIds : [],
         participants: Array.isArray(r.participants) ? r.participants : [],
         attachedDocs: Array.isArray(r.attachedDocs) ? r.attachedDocs : [],
-        messages: Array.isArray(r.messages) ? r.messages : []
+        messages: Array.isArray(r.messages) ? r.messages : [],
+        raisedHands: Array.isArray(r.raisedHands) ? r.raisedHands : [],
+        poll: r.poll || null,
+        reactions: Array.isArray(r.reactions) ? r.reactions : []
       })) : base.liveRooms;
       merged.activationCodes = Array.isArray(raw.activationCodes) ? raw.activationCodes.map(c => ({
         ...c,
@@ -995,6 +1019,7 @@
         questions: Array.isArray(s.questions) ? s.questions : [],
         responses: Array.isArray(s.responses) ? s.responses : []
       })) : [];
+      merged.lessonComments = (raw.lessonComments && typeof raw.lessonComments === 'object') ? raw.lessonComments : {};
       merged.auditLogs = Array.isArray(raw.auditLogs) ? raw.auditLogs : [];
       return merged;
     }
@@ -1053,6 +1078,76 @@
     let isRecordingLive = false;
     let activeExamSession = null;
     let revealedStudentPasswords = {};
+
+    function hasPermission(perm) {
+      if (!currentUser) return false;
+      if (currentUser.role === 'admin') return true;
+      if (currentUser.role === 'teacher') return Boolean(currentUser.teacherPermissions?.[perm]);
+      return false;
+    }
+
+    function isStaff() {
+      return currentUser?.role === 'admin' || currentUser?.role === 'teacher';
+    }
+
+    function updateStudyStreakAndDailyTask(taskKey = null) {
+      if (!currentUser) return;
+      const user = DB.users.find(u => u.id === currentUser.id);
+      if (!user) return;
+      const today = new Date().toISOString().slice(0, 10);
+      if (!user.streak) user.streak = { count: 0, lastActiveDate: '', bestStreak: 0 };
+      if (user.streak.lastActiveDate !== today) {
+        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        if (user.streak.lastActiveDate === yesterday) {
+          user.streak.count = (user.streak.count || 0) + 1;
+        } else {
+          user.streak.count = 1;
+        }
+        user.streak.lastActiveDate = today;
+        user.streak.bestStreak = Math.max(user.streak.bestStreak || 1, user.streak.count);
+        user.points = (user.points || 0) + 20;
+      }
+      if (!user.dailyTasks || user.dailyTasks.date !== today) {
+        user.dailyTasks = { date: today, watchedVideo: false, completedExam: false, postedNoteOrForum: false };
+      }
+      if (taskKey && !user.dailyTasks[taskKey]) {
+        user.dailyTasks[taskKey] = true;
+        user.points = (user.points || 0) + 30;
+        showToast('🎉 Hoàn thành nhiệm vụ ngày! +30 XP', 'success');
+      }
+      currentUser = user;
+    }
+
+    function renderUpcomingReminderBanner() {
+      if (!currentUser) return '';
+      const now = Date.now();
+      const soonSchedule = (DB.classSchedules || []).find(ev => {
+        if (!canViewClassSchedule(ev)) return false;
+        const start = new Date(`${ev.date}T${ev.startTime || '00:00'}:00`).getTime();
+        const end = new Date(`${ev.date}T${ev.endTime || '23:59'}:00`).getTime();
+        return now >= start - 60 * 60 * 1000 && now <= end;
+      });
+      const activeOrUpcomingLive = (DB.liveRooms || []).find(r =>
+        (r.status === 'live' || r.status === 'upcoming') && isStudentAuthorizedForLive(currentUser, r)
+      );
+      if (!soonSchedule && !activeOrUpcomingLive) return '';
+      return `
+        <div class="mb-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 text-xs sm:text-sm font-bold">
+            <span class="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center animate-pulse"><i class="fa-solid fa-bell"></i></span>
+            <div>
+              ${soonSchedule ? `<span>Lịch học sắp/đang diễn ra: <b>${escapeHtml(soonSchedule.subject)} — ${escapeHtml(soonSchedule.lesson)}</b> (${soonSchedule.startTime}–${soonSchedule.endTime})</span>` : ''}
+              ${soonSchedule && activeOrUpcomingLive ? ' • ' : ''}
+              ${activeOrUpcomingLive ? `<span>Phòng Live ${activeOrUpcomingLive.status === 'live' ? 'ĐANG PHÁT' : 'SẮP DIỄN RA'}: <b>${escapeHtml(activeOrUpcomingLive.title)}</b></span>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            ${soonSchedule ? `<button onclick="openClassSchedule('${soonSchedule.id}')" class="px-3.5 py-1.5 rounded-xl bg-white text-orange-700 text-xs font-extrabold shadow">Xem lịch học</button>` : ''}
+            ${activeOrUpcomingLive ? `<a href="#/live/${activeOrUpcomingLive.id}" class="px-3.5 py-1.5 rounded-xl bg-slate-950 text-white text-xs font-extrabold shadow">Vào Phòng Live</a>` : ''}
+          </div>
+        </div>
+      `;
+    }
 
     function setFirebaseStatus(message, state = 'pending') {
       const statusEl = document.getElementById('firebase-status-text');
@@ -1224,7 +1319,8 @@
                     if (!activeExamSession && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
                       handleRoute();
                     } else {
-                      updateHeaderUI();
+                      updateStudyStreakAndDailyTask();
+      updateHeaderUI();
                     }
                   }
                 }
@@ -1457,74 +1553,74 @@
     ========================================================================= */
     const TOUR_STEPS = [
       {
-        title: 'Chào mừng đến với EduMaster Pro!',
-        desc: 'Hệ thống đã tích hợp Firebase Realtime Database & Analytics, Khóa học 4 cấp độ, Quản lý Đơn hàng và Phòng Live đa Camera/Micro.',
+        title: 'Chào mừng đến với EduMaster Pro 2026!',
+        desc: 'Hệ thống học tập trực tuyến toàn diện đồng bộ tức thì qua Firebase Cloud: Khóa học 4 cấp, Thư viện 3 cấp, Phòng Live tương tác cao, Thi thử chống gian lận & Chat 1-1 kiểu Zalo.',
         targetId: null,
         route: '#/home'
       },
       {
-        title: 'Thanh điều hướng & Giao diện Sáng/Tối',
-        desc: 'Toàn bộ phân hệ chính nằm cân đối trên thanh điều hướng. Bạn có thể chuyển đổi giao diện Sáng/Tối, xem chuông thông báo hoặc vào hồ sơ cá nhân tại đây.',
+        title: 'Thanh điều hướng & Nhắc lịch thông minh',
+        desc: 'Chuyển nhanh giữa các phân hệ, bật giao diện Sáng/Tối, xem chuông thông báo và nhận banner nhắc nhở tự động khi sắp đến giờ học hoặc phòng Live.',
         targetId: 'tour-target-navbar',
         route: '#/home'
       },
       {
-        title: 'Tìm kiếm nhanh & Đồng hồ đếm ngược kỳ thi',
-        desc: 'Tìm kiếm tức thì khóa học, chuyên đề, bài học, tài liệu, đề thi. Phía dưới là 3 đồng hồ đếm ngược tới kỳ thi TNTHPT, ĐGNL VACT và Tư duy TSA.',
+        title: 'Chuỗi Study Streak & Nhiệm vụ ngày',
+        desc: 'Duy trì chuỗi ngày học liên tiếp và hoàn thành 3 nhiệm vụ mỗi ngày (Xem bài giảng, Làm đề thi, Thảo luận) để nhận thưởng điểm XP.',
+        targetId: 'tour-target-streak',
+        route: '#/home'
+      },
+      {
+        title: 'Tìm kiếm nhanh & Đếm ngược kỳ thi',
+        desc: 'Tìm kiếm tức thì khóa học, bài học, tài liệu, đề thi và theo dõi 3 đồng hồ đếm ngược TNTHPT, ĐGNL VACT, Tư duy TSA.',
         targetId: 'tour-target-countdowns',
         route: '#/home'
       },
       {
-        title: '4 Biểu đồ phân tích lực học & Lịch học cá nhân',
-        desc: 'Theo dõi trực quan giờ học trong tuần, điểm thi thử thang 10, phân bổ thời gian học và lập lịch nhắc nhở học tập riêng.',
+        title: '4 Biểu đồ phân tích lực học & Thời khóa biểu',
+        desc: 'Theo dõi chính xác giờ học, xu hướng điểm thi thực tế, phân bổ khóa học và lịch học theo tuần/tháng.',
         targetId: 'tour-target-charts',
         route: '#/home'
       },
       {
-        title: 'Khóa học 4 cấp độ chi tiết',
-        desc: 'Cấu trúc 4 cấp: Khóa học lớn → Khóa học nhỏ → Chuyên đề → Bài học. Mỗi cấp đều có đường dẫn URL riêng biệt và giao diện trực quan.',
+        title: 'Khóa học 4 cấp, Video tiến trình % & Hỏi đáp bài học',
+        desc: 'Thanh điều khiển video kiểu YouTube giữ nguyên khi bật Toàn màn hình, tự động lưu % đã xem, bấm mốc thời gian nhảy ngay tới đoạn đó và hỏi đáp trực tiếp dưới mỗi bài học.',
         targetId: 'nav-item-courses',
         route: '#/courses'
       },
       {
-        title: 'Gian sách & Quản lý Đơn hàng (Thêm/Sửa/Xóa)',
-        desc: 'Học sinh nhập mã kích hoạt để mở khóa tự động. Admin có thể Thêm, Sửa, Xóa đơn hàng chỉ định cho từng học sinh và tạo mã kích hoạt.',
+        title: 'Gian sách & Mã kích hoạt tự động',
+        desc: 'Nhập mã kích hoạt để mở khóa tự động Khóa học lớn, Tài liệu thư viện VIP và Phòng Live tương ứng.',
         targetId: 'nav-item-bookstore',
         route: '#/bookstore'
       },
       {
-        title: 'Thư viện học liệu số trực tuyến',
-        desc: 'Kho tài liệu Google Drive, Docs, Sheets phân loại khoa học, xem trực tiếp ngay trên khung nhúng website hoặc tải về máy.',
+        title: 'Thư viện 3 cấp & Thư viện của tôi',
+        desc: 'Tổ chức theo Card Khóa học + Card Thư viện của tôi → Card Môn học → Tài liệu. Bấm Lưu để đưa vào Thư viện cá nhân; tài liệu cần mã chỉ hiện sau khi kích hoạt.',
         targetId: 'nav-item-library',
         route: '#/library'
       },
       {
-        title: 'Phòng Live 3 trạng thái & Đa Cam/Mic học sinh',
-        desc: 'Admin phân quyền từng học sinh và chỉnh trạng thái phòng Live (Đang diễn ra / Sắp diễn ra / Kết thúc). Nhiều học sinh có thể bật Cam & Mic đồng thời với biểu tượng trạng thái rõ ràng.',
+        title: 'Phòng Live tương tác nâng cao',
+        desc: 'Bật Cam/Mic nhiều học sinh, Giơ tay phát biểu, Thả cảm xúc bay, Bình chọn nhanh A/B/C/D, Gọi ngẫu nhiên và phân quyền theo học sinh hoặc Khóa học lớn.',
         targetId: 'nav-item-live',
         route: '#/live'
       },
       {
-        title: 'Phòng Thi thử chuẩn 2026 chống gian lận',
-        desc: 'Làm đề thi chuẩn 3 dạng thức với chế độ toàn màn hình bắt buộc, phát hiện chuyển tab/chụp màn hình, chấm điểm tự động và cấp Giấy chứng nhận.',
+        title: 'Phòng Thi thử dạng Card & Bảo mật cao',
+        desc: 'Mỗi đề thi là một Card: xem BXH, điểm cá nhân, thi Toàn màn hình chống gian lận. Nộp bài xong mới mở khóa Video chữa, Đáp án & Tài liệu ngay trên web.',
         targetId: 'nav-item-exam',
         route: '#/exam'
       },
       {
-        title: 'Diễn đàn thảo luận & Nhắn tin 1-1',
-        desc: 'Đăng bài hỏi đáp kèm hình ảnh/tệp tài liệu, thả cảm xúc, bình luận và nhắn tin riêng tư trực tiếp với Admin.',
+        title: 'Diễn đàn & Chat 1-1 giao diện Zalo PC',
+        desc: 'Danh sách hội thoại bên trái tự động đẩy người mới nhắn lên đầu, hỗ trợ tìm kiếm, đếm tin chưa đọc và nhắn tin riêng tư tức thì.',
         targetId: 'nav-item-forum',
         route: '#/forum'
       },
       {
-        title: 'Báo cáo lỗi & Phiếu khảo sát',
-        desc: 'Gửi báo cáo sự cố bài giảng tới Admin và trả lời phiếu khảo sát nguyện vọng học tập.',
-        targetId: 'nav-item-report',
-        route: '#/report'
-      },
-      {
-        title: 'Tải ảnh Avatar từ máy lên & Quản trị Admin',
-        desc: 'Trong mục Cá nhân, bạn có thể chọn tệp ảnh trực tiếp từ máy tính để đổi ảnh đại diện. Admin có mục quản trị tối cao để phân quyền và sao lưu dữ liệu.',
+        title: 'Báo cáo, Cá nhân & Quản trị Giáo viên',
+        desc: 'Học sinh gửi báo cáo, đổi Avatar trực tiếp từ máy. Admin có trung tâm quản trị tối cao và mục Quản trị Giáo viên để phân công quyền chi tiết.',
         targetId: 'tour-target-guidebtn',
         route: '#/profile'
       }
@@ -1841,7 +1937,7 @@
     function updateHeaderUI() {
       if (!currentUser) return;
       document.getElementById('nav-user-name').textContent = currentUser.name;
-      document.getElementById('nav-user-role').textContent = currentUser.role === 'admin' ? 'Quản Trị Tối Cao' : 'Học Sinh';
+      document.getElementById('nav-user-role').textContent = currentUser.role === 'admin' ? 'Quản Trị Tối Cao' : (currentUser.role === 'teacher' ? 'Giáo Viên' : 'Học Sinh');
       document.getElementById('nav-user-avatar').src = currentUser.avatar;
 
       const unreadCount = DB.notifications.filter(n => (!n.targetUserId || n.targetUserId === currentUser.id) && !n.readBy.includes(currentUser.id)).length;
@@ -1953,6 +2049,14 @@
       const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
       const section = parts[0] || 'home';
       const main = document.getElementById('main-content');
+      let reminderHost = document.getElementById('global-reminder-banner-host');
+      if (!reminderHost && main && main.parentElement) {
+        reminderHost = document.createElement('div');
+        reminderHost.id = 'global-reminder-banner-host';
+        reminderHost.className = 'max-w-[1440px] w-full mx-auto px-3 sm:px-6 pt-4';
+        main.parentElement.insertBefore(reminderHost, main);
+      }
+      if (reminderHost) reminderHost.innerHTML = renderUpcomingReminderBanner();
       if (currentUser.role !== 'admin' && section === 'exam' && DB.settings.featureMaintenance?.exam) {
         main.innerHTML = renderFeatureMaintenanceNotice('Phòng thi thử');
         return;
@@ -2234,7 +2338,55 @@
             </div>
           </div>
 
-          <!-- 3 ĐỒNG HỒ ĐẾM NGƯỢC KỲ THI QUAN TRỌNG -->
+          <!-- CHUỖI NGÀY HỌC LIÊN TIẾP (STUDY STREAK) & NHIỆM VỤ NGÀY -->
+          ${(() => {
+            const st = user.streak || { count: 1, bestStreak: 1 };
+            const dt = user.dailyTasks || { watchedVideo: false, completedExam: false, postedNoteOrForum: false };
+            const doneCount = [dt.watchedVideo, dt.completedExam, dt.postedNoteOrForum].filter(Boolean).length;
+            const pct = Math.round((doneCount / 3) * 100);
+            return `
+              <div id="tour-target-streak" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-4 bg-gradient-to-br from-orange-500 via-amber-500 to-rose-500 text-white rounded-3xl p-6 shadow-lg flex items-center justify-between gap-4">
+                  <div>
+                    <div class="text-xs font-extrabold uppercase tracking-wider text-amber-100">Chuỗi ngày học liên tiếp</div>
+                    <div class="text-4xl font-extrabold mt-1 flex items-center gap-2">
+                      <span>${st.count || 1}</span>
+                      <span class="text-lg font-bold">Ngày 🔥</span>
+                    </div>
+                    <div class="text-xs text-amber-50 mt-2">Kỷ lục cá nhân: <b>${st.bestStreak || 1} ngày</b> • Duy trì mỗi ngày +20 XP</div>
+                  </div>
+                  <div class="w-16 h-16 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center text-3xl shrink-0">
+                    <i class="fa-solid fa-fire-flame-curved"></i>
+                  </div>
+                </div>
+                <div class="lg:col-span-8 bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 class="text-base font-extrabold text-slate-900 dark:text-white"><i class="fa-solid fa-list-check text-emerald-600 mr-2"></i>Nhiệm Vụ Học Tập Hôm Nay (${doneCount}/3)</h2>
+                      <p class="text-xs text-slate-500">Hoàn thành mỗi nhiệm vụ nhận ngay +30 XP tích lũy</p>
+                    </div>
+                    <span class="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold">${pct}% hoàn thành</span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <a href="#/courses" class="p-3.5 rounded-2xl border ${dt.watchedVideo ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 text-emerald-800 dark:text-emerald-200' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'} flex items-center gap-2.5">
+                      <i class="fa-solid ${dt.watchedVideo ? 'fa-circle-check text-emerald-600' : 'fa-circle-play text-indigo-500'} text-lg"></i>
+                      <div><div class="font-extrabold">Xem bài giảng</div><div class="text-[11px] opacity-75">${dt.watchedVideo ? 'Đã hoàn thành' : 'Chưa xong'}</div></div>
+                    </a>
+                    <a href="#/exam" class="p-3.5 rounded-2xl border ${dt.completedExam ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 text-emerald-800 dark:text-emerald-200' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'} flex items-center gap-2.5">
+                      <i class="fa-solid ${dt.completedExam ? 'fa-circle-check text-emerald-600' : 'fa-file-pen text-rose-500'} text-lg"></i>
+                      <div><div class="font-extrabold">Làm 1 đề thi thử</div><div class="text-[11px] opacity-75">${dt.completedExam ? 'Đã hoàn thành' : 'Chưa xong'}</div></div>
+                    </a>
+                    <a href="#/forum" class="p-3.5 rounded-2xl border ${dt.postedNoteOrForum ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 text-emerald-800 dark:text-emerald-200' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'} flex items-center gap-2.5">
+                      <i class="fa-solid ${dt.postedNoteOrForum ? 'fa-circle-check text-emerald-600' : 'fa-comments text-amber-500'} text-lg"></i>
+                      <div><div class="font-extrabold">Thảo luận / Ghi chú</div><div class="text-[11px] opacity-75">${dt.postedNoteOrForum ? 'Đã hoàn thành' : 'Chưa xong'}</div></div>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            `;
+          })()}
+
+                    <!-- 3 ĐỒNG HỒ ĐẾM NGƯỢC KỲ THI QUAN TRỌNG -->
           <div id="tour-target-countdowns" class="grid grid-cols-1 md:grid-cols-3 gap-5">
             <div class="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm text-center">
               <div class="flex flex-col items-center justify-center gap-1 mb-3">
@@ -2497,20 +2649,46 @@
       const isDark = document.documentElement.classList.contains('dark');
       const tickColor = isDark ? '#94a3b8' : '#475569';
       const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.06)';
-
       const days = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'];
-      const analytics = user.analytics || {
-        weeklyStudyHours: [1, 2, 1.5, 2.5, 2, 3, 2.5],
-        examScores: [7.5, 8.0],
-        courseTimeDistribution: { 'Khóa cơ bản': 5 },
-        webAccessMinutes: [30, 45, 40, 50, 55, 60, 45]
-      };
+      const analytics = user.analytics || {};
 
-      const realSubs = DB.examSubmissions.filter(s => s.userId === user.id);
+      // Tính giờ học thực tế từ tiến độ video + dữ liệu nền
+      const progressEntries = Object.values(user.videoProgress || {});
+      const trackedHours = Number((progressEntries.reduce((sum, p) => sum + (Number(p.currentTime) || 0), 0) / 3600).toFixed(2));
+      const baseWeekly = Array.isArray(analytics.weeklyStudyHours) && analytics.weeklyStudyHours.length === 7
+        ? [...analytics.weeklyStudyHours]
+        : [0.5, 1, 0.8, 1.2, 1.5, 2, 1];
+      const dayIdx = (new Date().getDay() + 6) % 7;
+      baseWeekly[dayIdx] = Number((baseWeekly[dayIdx] + trackedHours).toFixed(2));
+
+      // Điểm thi thử thực tế của học sinh theo thứ tự thời gian
+      const realSubs = DB.examSubmissions.filter(s => s.userId === user.id).slice().reverse();
       const scoresData = realSubs.length
-        ? [...analytics.examScores, ...realSubs.map(s => Number(s.scale10))]
-        : (analytics.examScores.length ? analytics.examScores : [0]);
-      const scoreLabels = scoresData.map((_, idx) => `Lần ${idx + 1}`);
+        ? realSubs.map(s => Number(s.scale10 || 0))
+        : (Array.isArray(analytics.examScores) && analytics.examScores.length ? analytics.examScores : [0]);
+      const scoreLabels = realSubs.length
+        ? realSubs.map((s, idx) => `${s.examTitle.slice(0, 12)} (#${idx + 1})`)
+        : scoresData.map((_, idx) => `Lần ${idx + 1}`);
+
+      // Phân bổ thời gian theo các khóa học sở hữu
+      let courseDist = analytics.courseTimeDistribution && Object.keys(analytics.courseTimeDistribution).length
+        ? { ...analytics.courseTimeDistribution }
+        : {};
+      if (user.allowedCourses && user.allowedCourses.length) {
+        courseDist = {};
+        user.allowedCourses.forEach(cid => {
+          const cObj = DB.courses.find(c => c.id === cid);
+          if (cObj) {
+            const lessonCount = (cObj.smallCourses || []).reduce((n, sm) => n + (sm.topics || []).reduce((m, tp) => m + (tp.lessons || []).length, 0), 0);
+            courseDist[cObj.title.slice(0, 22)] = Math.max(1, lessonCount);
+          }
+        });
+      }
+      if (!Object.keys(courseDist).length) courseDist = { 'Chưa mở khóa học': 1 };
+
+      const webAccess = Array.isArray(analytics.webAccessMinutes) && analytics.webAccessMinutes.length === 7
+        ? [...analytics.webAccessMinutes]
+        : [20, 25, 30, 35, 25, 40, 30];
 
       const commonOptions = {
         responsive: true,
@@ -2522,16 +2700,18 @@
         }
       };
 
-      const c1 = new Chart(document.getElementById('chart-study-schedule'), {
+      const el1 = document.getElementById('chart-study-schedule');
+      const el2 = document.getElementById('chart-exam-scores');
+      const el3 = document.getElementById('chart-course-time');
+      const el4 = document.getElementById('chart-web-access');
+      if (!el1 || !el2 || !el3 || !el4) return;
+
+      const c1 = new Chart(el1, {
         type: 'bar',
-        data: {
-          labels: days,
-          datasets: [{ label: 'Số giờ học', data: analytics.weeklyStudyHours, backgroundColor: '#6366f1', borderRadius: 8 }]
-        },
+        data: { labels: days, datasets: [{ label: 'Số giờ học', data: baseWeekly, backgroundColor: '#6366f1', borderRadius: 8 }] },
         options: commonOptions
       });
-
-      const c2 = new Chart(document.getElementById('chart-exam-scores'), {
+      const c2 = new Chart(el2, {
         type: 'line',
         data: {
           labels: scoreLabels,
@@ -2546,45 +2726,53 @@
         },
         options: { ...commonOptions, scales: { ...commonOptions.scales, y: { min: 0, max: 10, ticks: { color: tickColor }, grid: { color: gridColor } } } }
       });
-
-      const c3 = new Chart(document.getElementById('chart-course-time'), {
+      const c3 = new Chart(el3, {
         type: 'doughnut',
         data: {
-          labels: Object.keys(analytics.courseTimeDistribution),
-          datasets: [{ data: Object.values(analytics.courseTimeDistribution), backgroundColor: ['#4f46e5', '#10b981', '#f59e0b', '#ec4899'], borderWidth: 0 }]
+          labels: Object.keys(courseDist),
+          datasets: [{ data: Object.values(courseDist), backgroundColor: ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'], borderWidth: 0 }]
         },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: tickColor } } } }
       });
-
-      const c4 = new Chart(document.getElementById('chart-web-access'), {
+      const c4 = new Chart(el4, {
         type: 'bar',
-        data: {
-          labels: days,
-          datasets: [{ label: 'Phút truy cập web', data: analytics.webAccessMinutes, backgroundColor: '#f59e0b', borderRadius: 8 }]
-        },
+        data: { labels: days, datasets: [{ label: 'Phút truy cập web', data: webAccess, backgroundColor: '#f59e0b', borderRadius: 8 }] },
         options: commonOptions
       });
-
       activeCharts.push(c1, c2, c3, c4);
     }
 
     function renderAdminOverviewCharts() {
-      const cAdmin1 = new Chart(document.getElementById('chart-admin-grades'), {
+      const el1 = document.getElementById('chart-admin-grades');
+      const el2 = document.getElementById('chart-admin-courses');
+      if (!el1 || !el2) return;
+      const subs = DB.examSubmissions || [];
+      let exc = 0, good = 0, avg = 0, low = 0;
+      subs.forEach(s => {
+        const sc = Number(s.scale10 || 0);
+        if (sc >= 9) exc++;
+        else if (sc >= 8) good++;
+        else if (sc >= 6.5) avg++;
+        else low++;
+      });
+      const gradeData = (exc + good + avg + low) > 0 ? [exc, good, avg, low] : [1, 0, 0, 0];
+
+      const cAdmin1 = new Chart(el1, {
         type: 'pie',
         data: {
           labels: ['Xuất sắc (9.0 - 10)', 'Giỏi (8.0 - 8.9)', 'Khá (6.5 - 7.9)', 'Cần cố gắng (< 6.5)'],
-          datasets: [{ data: [18, 35, 32, 15], backgroundColor: ['#10b981', '#6366f1', '#f59e0b', '#f43f5e'], borderWidth: 0 }]
+          datasets: [{ data: gradeData, backgroundColor: ['#10b981', '#6366f1', '#f59e0b', '#f43f5e'], borderWidth: 0 }]
         },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#e2e8f0' } } } }
       });
 
-      const cAdmin2 = new Chart(document.getElementById('chart-admin-courses'), {
+      const cAdmin2 = new Chart(el2, {
         type: 'bar',
         data: {
           labels: DB.courses.map(c => c.title.slice(0, 22) + '...'),
           datasets: [{
             label: 'Học viên được cấp quyền',
-            data: DB.courses.map(c => DB.users.filter(u => u.allowedCourses.includes(c.id)).length),
+            data: DB.courses.map(c => DB.users.filter(u => u.role === 'student' && (u.allowedCourses || []).includes(c.id)).length),
             backgroundColor: '#38bdf8',
             borderRadius: 8
           }]
@@ -2608,7 +2796,7 @@
     ========================================================================= */
     function renderCoursesPage(container, routeParts = []) {
       const user = DB.users.find(u => u.id === currentUser.id);
-      const isAdmin = user.role === 'admin';
+      const isAdmin = user.role === 'admin'; const canManageCourses = isAdmin || hasPermission('manageCourses');
       const visibleCourses = isAdmin
         ? DB.courses
         : DB.courses.filter(c => user.allowedCourses.includes(c.id));
@@ -3002,10 +3190,10 @@
                   <span class="text-[11px] text-emerald-400 font-semibold shrink-0"><i class="fa-solid fa-shield-halved mr-1"></i>Cấp 4: Bài học</span>
                 </div>
 
-                <div id="protected-video-wrapper" class="relative aspect-video bg-black select-none">
+                <div id="protected-video-wrapper" class="group-player relative aspect-video bg-black select-none overflow-hidden">
                   ${activeVideo ? '' : '<div class="w-full h-full flex items-center justify-center text-slate-400 text-sm">Bài học này chưa được gắn video bài giảng.</div>'}
+                  <div id="protected-video-controls-mount" class="yt-controls-dock"></div>
                 </div>
-                <div id="protected-video-controls-mount"></div>
               </div>
 
               ${lesson && lesson.videos.length > 1 ? `
@@ -3025,7 +3213,44 @@
                 </div>
               ` : ''}
 
-              <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+              ${lesson ? (() => {
+                const lComments = (DB.lessonComments && DB.lessonComments[lesson.id]) || [];
+                const vidProg = activeVideo && user.videoProgress ? user.videoProgress[activeVideo.id] : null;
+                return `
+                  <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h3 class="text-sm font-extrabold text-slate-800 dark:text-white"><i class="fa-solid fa-circle-question text-indigo-600 mr-1.5"></i>Hỏi Đáp Trực Tiếp Dưới Bài Học (${lComments.length})</h3>
+                      <span id="lesson-watch-pct-badge" class="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold">
+                        Đã xem: ${vidProg ? vidProg.percent : 0}%
+                      </span>
+                    </div>
+                    <form onsubmit="addLessonComment(event, '${lesson.id}')" class="flex flex-col sm:flex-row gap-2 text-xs">
+                      <input id="lesson-qa-input" required placeholder="Đặt câu hỏi về bài giảng này (bấm Gắn mốc để tag thời điểm video)..." class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-indigo-500" />
+                      <button type="button" onclick="attachCurrentVideoTimestampToQA()" class="px-3.5 py-2.5 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold shrink-0">
+                        <i class="fa-solid fa-stopwatch mr-1"></i>Gắn mốc
+                      </button>
+                      <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shrink-0">Gửi câu hỏi</button>
+                    </form>
+                    <div class="space-y-2.5 max-h-72 overflow-y-auto">
+                      ${lComments.length ? lComments.map(c => `
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="font-extrabold text-slate-900 dark:text-white">${escapeHtml(c.authorName)} ${c.authorRole !== 'student' ? '<span class="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">GV/Admin</span>' : ''}</span>
+                            <div class="flex items-center gap-2">
+                              ${c.seconds !== null && c.seconds !== undefined ? `<button onclick="jumpToVideoSecond(${c.seconds})" class="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-[10px] font-bold"><i class="fa-solid fa-play mr-1"></i>@${formatSeconds(c.seconds)}</button>` : ''}
+                              <span class="text-[10px] text-slate-400">${escapeHtml(c.time)}</span>
+                              ${(isStaff() || c.authorId === currentUser.id) ? `<button onclick="deleteLessonComment('${lesson.id}', '${c.id}')" class="text-rose-500 hover:text-rose-700"><i class="fa-solid fa-trash"></i></button>` : ''}
+                            </div>
+                          </div>
+                          <p class="text-slate-700 dark:text-slate-200 leading-relaxed">${escapeHtml(c.text)}</p>
+                        </div>
+                      `).join('') : '<div class="text-center text-xs text-slate-400 py-4">Chưa có câu hỏi nào cho bài học này. Hãy là người đầu tiên đặt câu hỏi!</div>'}
+                    </div>
+                  </div>
+                `;
+              })() : ''}
+
+                            <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
                 <div class="flex items-center justify-between mb-3">
                   <h3 class="text-sm font-bold text-slate-800 dark:text-white"><i class="fa-solid fa-paperclip text-indigo-600 mr-1.5"></i>Tài Liệu Đính Kèm Bài Giảng</h3>
                   <span class="text-[11px] text-slate-400">Xem trực tiếp ngay trên website</span>
@@ -3133,6 +3358,30 @@
       }
     }
 
+    let lastSavedProgressAt = 0;
+
+    function saveCurrentVideoProgress(currentTime, duration, force = false) {
+      if (!currentUser || !currentVideoState.videoId || !duration || duration <= 0) return;
+      const now = Date.now();
+      if (!force && now - lastSavedProgressAt < 5000) return;
+      lastSavedProgressAt = now;
+      const user = DB.users.find(u => u.id === currentUser.id);
+      if (!user) return;
+      if (!user.videoProgress) user.videoProgress = {};
+      const pct = Math.min(100, Math.round((currentTime / duration) * 100));
+      const prev = user.videoProgress[currentVideoState.videoId];
+      user.videoProgress[currentVideoState.videoId] = {
+        currentTime: Math.floor(currentTime),
+        duration: Math.floor(duration),
+        percent: Math.max(prev?.percent || 0, pct),
+        completed: pct >= 80 || Boolean(prev?.completed),
+        updatedAt: now
+      };
+      if (pct >= 20) updateStudyStreakAndDailyTask('watchedVideo');
+      currentUser = user;
+      saveDB();
+    }
+
     function startProgressLoop() {
       clearInterval(ytProgressInterval);
       ytProgressInterval = setInterval(() => {
@@ -3143,16 +3392,21 @@
             currentVideoState.elapsedSec = Math.floor(currentTime);
             const curEl = document.getElementById('customCurrentTime');
             const durEl = document.getElementById('customDurationTime');
+            const pctEl = document.getElementById('customWatchedPct');
+            const badgeEl = document.getElementById('lesson-watch-pct-badge');
             if (curEl) curEl.textContent = formatSeconds(Math.floor(currentTime));
             if (durEl) durEl.textContent = formatSeconds(Math.floor(duration));
             if (duration > 0) {
-              const pct = (currentTime / duration) * 100;
+              const pct = Math.min(100, Math.round((currentTime / duration) * 100));
               const fill = document.getElementById('customProgressFill');
-              if (fill) fill.style.width = pct + '%';
+              if (fill) fill.style.width = ((currentTime / duration) * 100) + '%';
+              if (pctEl) pctEl.textContent = `${pct}%`;
+              if (badgeEl) badgeEl.textContent = `Đã xem: ${pct}%`;
+              saveCurrentVideoProgress(currentTime, duration, false);
             }
           } catch (_) {}
         }
-      }, 600);
+      }, 450);
     }
 
     function playMediaContent(title, mediaUrl, docs = [], options = {}) {
@@ -3170,25 +3424,40 @@
 
       const ytDivId = options.ytDivId || (wrapperId + '_ytPlayerDiv');
       const watermarkText = currentUser ? `${currentUser.name} | ${currentUser.email}` : 'EDUMASTER PRO';
+      const savedProg = (currentUser?.videoProgress && currentVideoState.videoId) ? currentUser.videoProgress[currentVideoState.videoId] : null;
+      const initialPct = savedProg ? savedProg.percent : 0;
+
+      // Giữ lại mount điều khiển nằm bên trong wrapper để khi bật Toàn màn hình vẫn điều khiển được
+      const existingControlsMount = controlsContainerId ? document.getElementById(controlsContainerId) : null;
+      const controlsInsideWrapper = existingControlsMount && wrapper.contains(existingControlsMount);
 
       wrapper.innerHTML = `
         <div id="${ytDivId}" class="w-full h-full"></div>
-        <div class="video-guard-overlay" onclick="showToast('Bảo mật khóa học: Không thể chuyển hướng hoặc click trực tiếp ra trang ngoài!', 'warning')"></div>
+        <div class="video-guard-overlay" onclick="customPlayPause()"></div>
         <div class="watermark-overlay"><span>${escapeHtml(watermarkText)}</span></div>
+        ${savedProg && savedProg.currentTime > 10 && savedProg.percent < 95 ? `
+          <div id="resume-video-pill" class="absolute top-3 left-3 z-40 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-600/95 text-white text-xs font-bold shadow-lg">
+            <span>Đã xem ${savedProg.percent}% (${formatSeconds(savedProg.currentTime)})</span>
+            <button type="button" onclick="jumpToVideoSecond(${savedProg.currentTime}); this.parentElement.remove();" class="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-extrabold">Xem tiếp</button>
+            <button type="button" onclick="this.parentElement.remove();" class="opacity-80 hover:opacity-100">✕</button>
+          </div>
+        ` : ''}
+        ${controlsInsideWrapper ? `<div id="${controlsContainerId}" class="yt-controls-dock"></div>` : ''}
       `;
 
       const controlsHtml = `
         <div class="custom-video-controls" id="customControls">
-          <button type="button" class="ctrl-btn" id="btnPlayPause" onclick="customPlayPause()">▶ Phát</button>
-          <button type="button" class="ctrl-btn" onclick="customSeek(-10)">⏮ -10s</button>
-          <button type="button" class="ctrl-btn" onclick="customSeek(10)">+10s ⏭</button>
+          <button type="button" class="ctrl-btn" id="btnPlayPause" onclick="customPlayPause()" title="Phát / Tạm dừng">▶ Phát</button>
+          <button type="button" class="ctrl-btn" onclick="customSeek(-10)" title="Lùi 10 giây">⏮ -10s</button>
+          <button type="button" class="ctrl-btn" onclick="customSeek(10)" title="Tiến 10 giây">+10s ⏭</button>
           <span id="customCurrentTime" class="text-[11px] font-mono text-sky-300">00:00</span>
-          <div class="progress-container" onclick="customSeekToPercent(event)">
-            <div class="progress-bar"><div class="progress-fill" id="customProgressFill"></div></div>
+          <div class="progress-container" onclick="customSeekToPercent(event)" title="Nhấp vào thanh để tua đến vị trí">
+            <div class="progress-bar"><div class="progress-fill" id="customProgressFill" style="width:${initialPct}%"></div></div>
           </div>
           <span id="customDurationTime" class="text-[11px] font-mono text-slate-400">00:00</span>
+          <span id="customWatchedPct" class="px-2 py-0.5 rounded bg-emerald-600/80 text-white text-[10px] font-extrabold">${initialPct}%</span>
           <input type="range" class="volume-bar" min="0" max="100" value="100" oninput="customVolume(this.value)" title="Âm lượng">
-          <select class="speed-select" onchange="customSpeed(this.value)">
+          <select class="speed-select" onchange="customSpeed(this.value)" title="Tốc độ phát">
             <option value="0.5">0.5x</option>
             <option value="0.75">0.75x</option>
             <option value="1.0" selected>1.0x</option>
@@ -3196,20 +3465,21 @@
             <option value="1.5">1.5x</option>
             <option value="2.0">2.0x</option>
           </select>
-          <select class="quality-select" onchange="customQuality(this.value)">
-            <option value="hd1080" selected>1080p Full HD</option>
+          <select class="quality-select" onchange="customQuality(this.value)" title="Chất lượng">
+            <option value="hd1080" selected>1080p HD</option>
             <option value="hd720">720p HD</option>
             <option value="medium">480p SD</option>
           </select>
           ${showNoteButton ? `<button type="button" class="ctrl-btn" style="background:#059669" onclick="openAddTimestampNoteModal()">📝 Ghi chú</button>` : ''}
-          <button type="button" class="ctrl-btn" onclick="customToggleFullscreen('${wrapperId}')">⛶ Phóng to</button>
+          <button type="button" class="ctrl-btn" onclick="customToggleFullscreen('${wrapperId}')" title="Toàn màn hình">⛶ Toàn màn hình</button>
         </div>
       `;
 
-      if (controlsContainerId && document.getElementById(controlsContainerId)) {
-        document.getElementById(controlsContainerId).innerHTML = controlsHtml;
+      const targetControlsMount = controlsContainerId ? document.getElementById(controlsContainerId) : null;
+      if (targetControlsMount) {
+        targetControlsMount.innerHTML = controlsHtml;
       } else {
-        wrapper.insertAdjacentHTML('afterend', controlsHtml);
+        wrapper.insertAdjacentHTML('beforeend', `<div class="yt-controls-dock">${controlsHtml}</div>`);
       }
 
       const ytId = extractYouTubeId(mediaUrl);
@@ -3614,14 +3884,60 @@
       handleRoute();
     }
 
+    let pendingLessonQASeconds = null;
+
+    function attachCurrentVideoTimestampToQA() {
+      const sec = ytPlayerInstance && typeof ytPlayerInstance.getCurrentTime === 'function'
+        ? Math.floor(ytPlayerInstance.getCurrentTime() || 0)
+        : (currentVideoState.elapsedSec || 0);
+      pendingLessonQASeconds = sec;
+      showToast(`Đã gắn mốc @${formatSeconds(sec)} vào câu hỏi!`, 'info');
+    }
+
+    function addLessonComment(e, lessonId) {
+      e.preventDefault();
+      const input = document.getElementById('lesson-qa-input');
+      const text = input?.value.trim();
+      if (!text) return;
+      if (!DB.lessonComments) DB.lessonComments = {};
+      if (!Array.isArray(DB.lessonComments[lessonId])) DB.lessonComments[lessonId] = [];
+      DB.lessonComments[lessonId].unshift({
+        id: 'lc_' + Date.now(),
+        authorId: currentUser.id,
+        authorName: currentUser.name,
+        authorRole: currentUser.role,
+        text,
+        seconds: pendingLessonQASeconds,
+        time: new Date().toLocaleString('vi-VN')
+      });
+      pendingLessonQASeconds = null;
+      updateStudyStreakAndDailyTask('postedNoteOrForum');
+      saveDB();
+      showToast('Đã đăng câu hỏi dưới bài học!', 'success');
+      handleRoute();
+    }
+
+    function deleteLessonComment(lessonId, commentId) {
+      if (!DB.lessonComments?.[lessonId]) return;
+      DB.lessonComments[lessonId] = DB.lessonComments[lessonId].filter(c => c.id !== commentId);
+      saveDB();
+      handleRoute();
+    }
+
     function jumpToVideoSecond(sec) {
       currentVideoState.elapsedSec = sec;
       if (ytPlayerInstance && typeof ytPlayerInstance.seekTo === 'function') {
         ytPlayerInstance.seekTo(sec, true);
+        if (typeof ytPlayerInstance.playVideo === 'function') ytPlayerInstance.playVideo();
+        const dur = typeof ytPlayerInstance.getDuration === 'function' ? (ytPlayerInstance.getDuration() || 0) : 0;
+        const fill = document.getElementById('customProgressFill');
+        const curEl = document.getElementById('customCurrentTime');
+        if (curEl) curEl.textContent = formatSeconds(Math.floor(sec));
+        if (fill && dur > 0) fill.style.width = ((sec / dur) * 100) + '%';
       } else {
         scrubVideoTo(sec);
       }
-      showToast(`Đã tua nhanh tới mốc ${formatSeconds(sec)}`, 'success');
+      showToast(`Đã tua ngay tới mốc ${formatSeconds(sec)}`, 'success');
     }
 
     function openAddTimestampNoteModal() {
@@ -3972,7 +4288,7 @@
     ========================================================================= */
     function renderBookstorePage(container) {
       const user = DB.users.find(u => u.id === currentUser.id);
-      const isAdmin = user.role === 'admin';
+      const isAdmin = user.role === 'admin'; const canManageCourses = isAdmin || hasPermission('manageCourses');
       const students = DB.users.filter(u => u.role === 'student');
 
       const visibleOrders = isAdmin
@@ -4410,7 +4726,7 @@
 
     function renderLibraryPage(container, routeParts = []) {
       const user = DB.users.find(u => u.id === currentUser.id) || currentUser;
-      const isAdmin = user.role === 'admin';
+      const isAdmin = user.role === 'admin'; const canManageCourses = isAdmin || hasPermission('manageCourses');
       const visibleDocs = DB.library.filter(doc => canSeeLibraryDoc(user, doc));
       const level1 = routeParts[0] || null;
       const level2 = routeParts[1] ? decodeURIComponent(routeParts[1]) : null;
@@ -4713,7 +5029,7 @@
 
     function renderLivePage(container, routeParts = []) {
       const user = DB.users.find(u => u.id === currentUser.id) || currentUser;
-      const isAdmin = user.role === 'admin';
+      const isAdmin = user.role === 'admin'; const canManageCourses = isAdmin || hasPermission('manageCourses');
       const roomId = routeParts[0] || null;
 
       /* ---------- DANH SÁCH PHÒNG LIVE (#/live) ---------- */
@@ -4969,12 +5285,64 @@
                     </button>
                   </div>
 
-                  <button id="btn-record-live" onclick="toggleLiveRecording()" class="px-3.5 py-2 rounded-xl ${isRecordingLive ? 'bg-rose-600 animate-pulse' : 'bg-slate-800 hover:bg-slate-700'} text-xs font-bold flex items-center gap-1.5 transition">
-                    <i class="fa-solid fa-record-vinyl text-rose-400"></i>
-                    <span>${isRecordingLive ? 'Dừng & Tải Video Ghi Lại' : 'Ghi lại buổi Live'}</span>
-                  </button>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button onclick="toggleRaiseHand('${room.id}')" class="px-3 py-2 rounded-xl ${(room.raisedHands||[]).some(h=>h.userId===user.id) ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-white'} text-xs font-bold flex items-center gap-1.5 transition">
+                      <i class="fa-solid fa-hand"></i>
+                      <span>${(room.raisedHands||[]).some(h=>h.userId===user.id) ? 'Hạ tay' : 'Giơ tay'}</span>
+                    </button>
+                    <button onclick="sendLiveReaction('${room.id}','❤️')" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-rose-600 text-xs">❤️</button>
+                    <button onclick="sendLiveReaction('${room.id}','🔥')" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-amber-600 text-xs">🔥</button>
+                    <button onclick="sendLiveReaction('${room.id}','👏')" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-xs">👏</button>
+                    ${isStaff() ? `<button onclick="openLivePollModal('${room.id}')" class="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold"><i class="fa-solid fa-square-poll-horizontal mr-1"></i>Tạo bình chọn</button>` : ''}
+                    <button id="btn-record-live" onclick="toggleLiveRecording()" class="px-3.5 py-2 rounded-xl ${isRecordingLive ? 'bg-rose-600 animate-pulse' : 'bg-slate-800 hover:bg-slate-700'} text-xs font-bold flex items-center gap-1.5 transition">
+                      <i class="fa-solid fa-record-vinyl text-rose-400"></i>
+                      <span>${isRecordingLive ? 'Dừng & Tải Video' : 'Ghi Live'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              ${(room.raisedHands && room.raisedHands.length) || room.poll ? `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  ${room.raisedHands && room.raisedHands.length ? `
+                    <div class="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 space-y-2">
+                      <div class="text-xs font-extrabold text-amber-800 dark:text-amber-300"><i class="fa-solid fa-hand mr-1.5"></i>Học sinh đang giơ tay (${room.raisedHands.length})</div>
+                      <div class="flex flex-wrap gap-2">
+                        ${room.raisedHands.map(h => `
+                          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300 text-xs font-bold">
+                            ✋ ${escapeHtml(h.name)}
+                            ${isStaff() ? `<button onclick="adminLowerHand('${room.id}','${h.userId}')" class="text-rose-500 ml-1" title="Hạ tay">✕</button>` : ''}
+                          </span>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+                  ${room.poll ? (() => {
+                    const totalVotes = (room.poll.options || []).reduce((s, o) => s + (o.votes || []).length, 0);
+                    return `
+                      <div class="bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-2xl p-4 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <div class="text-xs font-extrabold text-indigo-900 dark:text-indigo-200"><i class="fa-solid fa-square-poll-vertical mr-1.5"></i>Bình chọn nhanh: ${escapeHtml(room.poll.question)}</div>
+                          ${isStaff() ? `<button onclick="closeLivePoll('${room.id}')" class="text-[11px] font-bold text-rose-600">Đóng</button>` : ''}
+                        </div>
+                        <div class="space-y-1.5">
+                          ${(room.poll.options || []).map((opt, idx) => {
+                            const votes = (opt.votes || []).length;
+                            const pct = totalVotes ? Math.round((votes / totalVotes) * 100) : 0;
+                            const voted = (opt.votes || []).includes(user.id);
+                            return `
+                              <button onclick="voteLivePoll('${room.id}', ${idx})" class="w-full text-left p-2 rounded-xl border ${voted ? 'border-indigo-600 bg-white dark:bg-slate-900' : 'border-indigo-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60'} text-xs">
+                                <div class="flex justify-between font-bold mb-1"><span>${escapeHtml(opt.label)}</span><span>${votes} (${pct}%)</span></div>
+                                <div class="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden"><div class="h-full bg-indigo-600" style="width:${pct}%"></div></div>
+                              </button>
+                            `;
+                          }).join('')}
+                        </div>
+                      </div>
+                    `;
+                  })() : ''}
+                </div>
+              ` : ''}
 
               <!-- LƯỚI CAMERA & MICRO ĐA HỌC SINH TRONG PHÒNG LIVE -->
               <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
@@ -5679,6 +6047,74 @@
       navigateTo(`#/live/${newRoom.id}`);
     }
 
+    function toggleRaiseHand(roomId) {
+      const room = DB.liveRooms.find(r => r.id === roomId);
+      if (!room) return;
+      if (!Array.isArray(room.raisedHands)) room.raisedHands = [];
+      const idx = room.raisedHands.findIndex(h => h.userId === currentUser.id);
+      if (idx >= 0) room.raisedHands.splice(idx, 1);
+      else room.raisedHands.push({ userId: currentUser.id, name: currentUser.name, time: Date.now() });
+      saveDB();
+      handleRoute();
+    }
+
+    function adminLowerHand(roomId, userId) {
+      const room = DB.liveRooms.find(r => r.id === roomId);
+      if (!room || !isStaff()) return;
+      room.raisedHands = (room.raisedHands || []).filter(h => h.userId !== userId);
+      saveDB();
+      handleRoute();
+    }
+
+    function sendLiveReaction(roomId, emoji) {
+      const room = DB.liveRooms.find(r => r.id === roomId);
+      if (!room) return;
+      if (!Array.isArray(room.messages)) room.messages = [];
+      const now = new Date();
+      room.messages.push({ id: 'm_' + Date.now(), user: currentUser.name, role: currentUser.role, text: `Đã thả cảm xúc ${emoji}`, time: `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}` });
+      saveDB();
+      showToast(`${emoji} Đã gửi cảm xúc tới phòng Live!`, 'info');
+      handleRoute();
+    }
+
+    function openLivePollModal(roomId) {
+      openModal('Tạo Bình Chọn Nhanh Trong Phòng Live', `
+        <form onsubmit="createLivePoll(event, '${roomId}')" class="space-y-3 text-xs">
+          <input id="live-poll-q" required placeholder="Câu hỏi bình chọn (VD: Đáp án câu 5 là gì?)" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800" />
+          <input id="live-poll-opts" required value="A, B, C, D" placeholder="Các lựa chọn cách nhau dấu phẩy" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800" />
+          <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold">Mở Bình Chọn</button>
+        </form>
+      `, 'max-w-md');
+    }
+
+    function createLivePoll(e, roomId) {
+      e.preventDefault();
+      const room = DB.liveRooms.find(r => r.id === roomId);
+      if (!room) return;
+      const opts = document.getElementById('live-poll-opts').value.split(',').map(x => x.trim()).filter(Boolean).map(label => ({ label, votes: [] }));
+      room.poll = { question: document.getElementById('live-poll-q').value.trim(), options: opts };
+      saveDB();
+      closeModal();
+      handleRoute();
+    }
+
+    function voteLivePoll(roomId, optIdx) {
+      const room = DB.liveRooms.find(r => r.id === roomId);
+      if (!room?.poll?.options?.[optIdx]) return;
+      room.poll.options.forEach(o => { o.votes = (o.votes || []).filter(id => id !== currentUser.id); });
+      room.poll.options[optIdx].votes.push(currentUser.id);
+      saveDB();
+      handleRoute();
+    }
+
+    function closeLivePoll(roomId) {
+      const room = DB.liveRooms.find(r => r.id === roomId);
+      if (!room || !isStaff()) return;
+      room.poll = null;
+      saveDB();
+      handleRoute();
+    }
+
     function deleteLiveRoom(roomId) {
       DB.liveRooms = DB.liveRooms.filter(r => r.id !== roomId);
       saveDB();
@@ -5888,6 +6324,7 @@
                       <td class="p-3 text-right space-x-1.5 whitespace-nowrap">
                         <button onclick="viewExamReviewModal('${s.id}')" class="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-100">Xem giải & Video</button>
                         <button onclick="openCertificateModal('${s.id}')" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-bold hover:bg-amber-200"><i class="fa-solid fa-certificate mr-1"></i>Chứng nhận</button>
+                        ${isAdmin ? `<button onclick="deleteExamSubmission('${s.id}')" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-700 font-bold hover:bg-rose-200"><i class="fa-solid fa-trash mr-1"></i>Xóa</button>` : ''}
                       </td>
                     </tr>
                   `).join('')}
@@ -6152,6 +6589,7 @@
       DB.examSubmissions.unshift(newSub);
       const userObj = DB.users.find(u => u.id === currentUser.id);
       if (userObj) userObj.points += Math.round(Number(scale10) * 15);
+      updateStudyStreakAndDailyTask('completedExam');
       addAuditLog(currentUser.name, `Nộp bài thi "${exam.title}" đạt ${scale10} điểm`);
       saveDB();
 
@@ -6180,9 +6618,23 @@
       }
     }
 
+    function clearAllExamSubmissions(examId = '') {
+      if (!isStaff()) return;
+      const msg = examId ? 'Xóa toàn bộ lịch sử thi & bảng xếp hạng của đề thi này?' : 'Xóa TOÀN BỘ lịch sử thi và bảng xếp hạng hệ thống?';
+      if (!confirm(msg)) return;
+      if (examId) DB.examSubmissions = DB.examSubmissions.filter(s => s.examId !== examId);
+      else DB.examSubmissions = [];
+      saveDB();
+      showToast('Đã xóa lịch sử thi & bảng xếp hạng!', 'info');
+      const modalOpen = !document.getElementById('global-modal')?.classList.contains('hidden');
+      if (modalOpen) openExamLeaderboard();
+      handleRoute();
+    }
+
     function openExamLeaderboard() {
+      const adminMode = isStaff();
       const rows = [...DB.examSubmissions].sort((a,b) => Number(b.scale10||0)-Number(a.scale10||0) || String(a.submittedAt||'').localeCompare(String(b.submittedAt||''))).slice(0,100);
-      openModal('Bảng xếp hạng thi thử toàn hệ thống', `<div class="space-y-4"><div class="grid grid-cols-3 gap-3 text-center"><div class="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950"><div class="text-xs text-amber-700 dark:text-amber-300">Lượt dự thi</div><b class="text-2xl">${DB.examSubmissions.length}</b></div><div class="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950"><div class="text-xs text-indigo-700 dark:text-indigo-300">Thí sinh</div><b class="text-2xl">${new Set(DB.examSubmissions.map(x=>x.userId)).size}</b></div><div class="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950"><div class="text-xs text-emerald-700 dark:text-emerald-300">Đề thi</div><b class="text-2xl">${new Set(DB.examSubmissions.map(x=>x.examId)).size}</b></div></div><div class="max-h-[70vh] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700"><table class="w-full text-sm"><thead class="sticky top-0 bg-slate-100 dark:bg-slate-800"><tr><th class="p-3 text-left">Hạng</th><th class="p-3 text-left">Thí sinh</th><th class="p-3 text-left">Đề thi</th><th class="p-3 text-right">Điểm</th><th class="p-3 text-left">Thời gian nộp</th></tr></thead><tbody>${rows.map((x,i)=>`<tr class="border-t border-slate-100 dark:border-slate-800"><td class="p-3 font-extrabold ${i<3?'text-amber-500':''}">${i+1}</td><td class="p-3 font-bold">${escapeHtml(x.userName)}</td><td class="p-3">${escapeHtml(x.examTitle)}</td><td class="p-3 text-right font-extrabold text-emerald-600">${Number(x.scale10||0).toFixed(2)}</td><td class="p-3 text-xs text-slate-500">${escapeHtml(x.submittedAt||'')}</td></tr>`).join('') || '<tr><td colspan="5" class="p-8 text-center text-slate-400">Chưa có kết quả thi.</td></tr>'}</tbody></table></div><p class="text-[11px] text-slate-500">Bảng xếp hạng tổng hợp theo điểm thang 10 từ các lượt nộp đã lưu.</p></div>`, 'max-w-7xl');
+      openModal('Bảng xếp hạng thi thử toàn hệ thống', `<div class="space-y-4"><div class="grid grid-cols-3 gap-3 text-center"><div class="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950"><div class="text-xs text-amber-700 dark:text-amber-300">Lượt dự thi</div><b class="text-2xl">${DB.examSubmissions.length}</b></div><div class="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950"><div class="text-xs text-indigo-700 dark:text-indigo-300">Thí sinh</div><b class="text-2xl">${new Set(DB.examSubmissions.map(x=>x.userId)).size}</b></div><div class="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950"><div class="text-xs text-emerald-700 dark:text-emerald-300">Đề thi</div><b class="text-2xl">${new Set(DB.examSubmissions.map(x=>x.examId)).size}</b></div></div>${adminMode ? `<div class="flex justify-end"><button onclick="clearAllExamSubmissions('')" class="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"><i class="fa-solid fa-trash mr-1"></i>Xóa toàn bộ BXH</button></div>` : ''}<div class="max-h-[70vh] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700"><table class="w-full text-sm"><thead class="sticky top-0 bg-slate-100 dark:bg-slate-800"><tr><th class="p-3 text-left">Hạng</th><th class="p-3 text-left">Thí sinh</th><th class="p-3 text-left">Đề thi</th><th class="p-3 text-right">Điểm</th><th class="p-3 text-left">Thời gian nộp</th>${adminMode ? '<th class="p-3 text-right">Xóa</th>' : ''}</tr></thead><tbody>${rows.map((x,i)=>`<tr class="border-t border-slate-100 dark:border-slate-800"><td class="p-3 font-extrabold ${i<3?'text-amber-500':''}">${i+1}</td><td class="p-3 font-bold">${escapeHtml(x.userName)}</td><td class="p-3">${escapeHtml(x.examTitle)}</td><td class="p-3 text-right font-extrabold text-emerald-600">${Number(x.scale10||0).toFixed(2)}</td><td class="p-3 text-xs text-slate-500">${escapeHtml(x.submittedAt||'')}</td>${adminMode ? `<td class="p-3 text-right"><button onclick="deleteExamSubmission('${x.id}', true)" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">Xóa</button></td>` : ''}</tr>`).join('') || `<tr><td colspan="${adminMode?6:5}" class="p-8 text-center text-slate-400">Chưa có kết quả thi.</td></tr>`}</tbody></table></div><p class="text-[11px] text-slate-500">Bảng xếp hạng tổng hợp theo điểm thang 10 từ các lượt nộp đã lưu.</p></div>`, 'max-w-7xl');
     }
 
     function viewExamReviewModal(submId) {
@@ -6256,10 +6708,12 @@
       `, 'max-w-6xl');
     }
 
-    function deleteExamSubmission(subId) {
-      if (currentUser?.role !== 'admin' || !confirm('Xóa lượt nộp bài này?')) return;
+    function deleteExamSubmission(subId, refreshModal = false) {
+      if (!isStaff() || !confirm('Xóa lượt nộp bài này khỏi lịch sử & bảng xếp hạng?')) return;
       DB.examSubmissions = DB.examSubmissions.filter(s => s.id !== subId);
       saveDB();
+      showToast('Đã xóa lượt nộp bài!', 'info');
+      if (refreshModal) openExamLeaderboard();
       handleRoute();
     }
 
@@ -6482,44 +6936,119 @@
             </div>
           </div>
 
-          <!-- Cột Phải (5 cột): Nhắn tin 1-1 -->
+          <!-- Cột Phải (5 cột): Chat 1-1 Giao diện Zalo PC -->
           <div class="lg:col-span-5">
-            ${(!isAdmin && DB.settings.featureMaintenance?.chat) ? renderFeatureMaintenanceNotice('Chat 1-1') : `
-            <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col h-[720px] sticky top-20 overflow-hidden">
-              <div class="p-5 border-b border-slate-100 dark:border-slate-800 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white">
-                <div class="flex items-center justify-between gap-3"><div><div class="text-sm font-extrabold uppercase tracking-wide"><i class="fa-solid fa-comments mr-2"></i>EduMaster Direct</div><div class="text-[11px] text-indigo-100 mt-1">Kênh trao đổi riêng tư • Đồng bộ thời gian thực</div></div><span class="px-2.5 py-1 rounded-full bg-white/15 text-[10px] font-bold"><i class="fa-solid fa-circle text-emerald-300 mr-1"></i>Trực tuyến</span></div>
-                ${isAdmin ? `
-                  <select onchange="window._adminChatTarget=this.value; handleRoute();" class="w-full mt-1 px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-800 text-xs font-bold">
-                    ${students.map(s => `<option value="${s.id}" ${s.id === selectedChatPartnerId ? 'selected' : ''}>Trò chuyện với: ${s.name} (${s.email})</option>`).join('')}
-                  </select>
-                ` : `
-                  <div class="text-sm font-extrabold text-white">Trò chuyện trực tiếp với Admin</div>
-                `}
-              </div>
+            ${(!isStaff() && DB.settings.featureMaintenance?.chat) ? renderFeatureMaintenanceNotice('Chat 1-1') : (() => {
+              const allPartners = isStaff()
+                ? DB.users.filter(u => u.id !== currentUser.id)
+                : DB.users.filter(u => u.role === 'admin' || (u.role === 'teacher' && u.teacherPermissions?.manageForum));
+              const query = (window._zaloChatSearch || '').trim().toLowerCase();
+              const partnersWithMeta = allPartners.map(p => {
+                const msgs = DB.directMessages.filter(m =>
+                  (m.fromId === currentUser.id && m.toId === p.id) ||
+                  (m.fromId === p.id && m.toId === currentUser.id)
+                );
+                const lastMsg = msgs[msgs.length - 1] || null;
+                const lastTs = lastMsg ? (lastMsg.ts || (lastMsg.sentAt ? new Date(lastMsg.sentAt).getTime() : 0) || 1) : 0;
+                const unreadCount = msgs.filter(m => m.fromId === p.id && m.toId === currentUser.id && !m.read).length;
+                return { partner: p, lastMsg, lastTs, unreadCount };
+              })
+              .filter(item => !query || item.partner.name.toLowerCase().includes(query) || item.partner.email.toLowerCase().includes(query))
+              .sort((a, b) => b.lastTs - a.lastTs || (b.partner.online ? 1 : 0) - (a.partner.online ? 1 : 0));
 
-              <div id="dm-chat-box" class="flex-1 p-4 overflow-y-auto space-y-3">
-                ${chatHistory.length ? chatHistory.map(m => {
-                  const isMine = m.fromId === currentUser.id;
-                  return `
-                    <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
-                      <div class="max-w-[82%] px-4 py-2.5 rounded-2xl text-xs ${isMine ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-none'}">
-                        <div class="font-bold text-[10px] opacity-80 mb-0.5">${escapeHtml(m.fromName)} • ${escapeHtml(m.time)}</div>
-                        <div class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</div>
+              const activePartnerId = window._zaloActivePartnerId || null;
+              const activePartner = activePartnerId ? DB.users.find(u => u.id === activePartnerId) : null;
+              const activeMsgs = activePartner
+                ? DB.directMessages.filter(m =>
+                    (m.fromId === currentUser.id && m.toId === activePartner.id) ||
+                    (m.fromId === activePartner.id && m.toId === currentUser.id)
+                  )
+                : [];
+
+              return `
+                <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl flex h-[720px] sticky top-20 overflow-hidden">
+                  <!-- Danh sách hội thoại bên trái (giống Zalo PC) -->
+                  <div class="${activePartner ? 'hidden sm:flex' : 'flex'} w-full sm:w-[42%] flex-col border-r border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
+                    <div class="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
+                      <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-sky-600 dark:text-sky-400 uppercase"><i class="fa-solid fa-comment-dots mr-1.5"></i>Zalo Chat 1-1</span>
+                        <span class="text-[10px] font-bold text-slate-400">${partnersWithMeta.length} liên hệ</span>
+                      </div>
+                      <div class="relative">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+                        <input value="${escapeHtml(window._zaloChatSearch || '')}" oninput="window._zaloChatSearch=this.value; handleRoute();" placeholder="Tìm tên / email..." class="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
                       </div>
                     </div>
-                  `;
-                }).join('') : `<div class="text-center text-xs text-slate-400 py-12">Hãy gửi tin nhắn để trao đổi riêng với ${partner ? partner.name : 'Admin'}.</div>`}
-              </div>
+                    <div class="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                      ${partnersWithMeta.map(({ partner: p, lastMsg, unreadCount }) => {
+                        const isSel = activePartner && activePartner.id === p.id;
+                        return `
+                          <button type="button" onclick="openZaloConversation('${p.id}')" class="w-full p-3 text-left flex items-center gap-2.5 transition ${isSel ? 'bg-sky-50 dark:bg-sky-950/60 border-l-4 border-sky-500' : 'hover:bg-white dark:hover:bg-slate-800/70'}">
+                            <div class="relative shrink-0">
+                              <img src="${p.avatar}" class="w-10 h-10 rounded-full object-cover" />
+                              <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${p.online ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
+                            </div>
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(p.name)}</span>
+                                <span class="text-[10px] text-slate-400 shrink-0">${lastMsg ? escapeHtml(lastMsg.time) : ''}</span>
+                              </div>
+                              <div class="flex items-center justify-between gap-1 mt-0.5">
+                                <span class="text-[11px] ${unreadCount ? 'font-bold text-slate-800 dark:text-slate-100' : 'text-slate-500'} truncate">
+                                  ${lastMsg ? (lastMsg.fromId === currentUser.id ? 'Bạn: ' : '') + escapeHtml(lastMsg.text) : (p.role === 'admin' ? 'Admin Hệ Thống' : (p.role === 'teacher' ? 'Giáo Viên' : 'Nhấn để nhắn tin'))}
+                                </span>
+                                ${unreadCount ? `<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold shrink-0">${unreadCount}</span>` : ''}
+                              </div>
+                            </div>
+                          </button>
+                        `;
+                      }).join('') || '<div class="p-6 text-center text-xs text-slate-400">Không có liên hệ nào.</div>'}
+                    </div>
+                  </div>
 
-              ${partner ? `
-                <form onsubmit="sendDirectMessage(event, '${partner.id}')" class="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
-                  <div class="flex gap-2 items-end"><textarea id="dm-text-input" required rows="2" maxlength="2000" placeholder="Viết tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.form.requestSubmit();}" class="flex-1 resize-none px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-indigo-500"></textarea>
-                  <button type="submit" class="h-11 px-5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-extrabold shadow-lg hover:shadow-indigo-500/25"><i class="fa-solid fa-paper-plane mr-1"></i>Gửi</button></div>
-                  <div class="text-[10px] text-slate-400 mt-2">Tin nhắn chỉ hiển thị giữa hai tài khoản trong cuộc trò chuyện này.</div>
-                </form>
-              ` : ''}
-            </div>
-            `}
+                  <!-- Khung hội thoại bên phải -->
+                  <div class="${activePartner ? 'flex' : 'hidden sm:flex'} flex-1 flex-col bg-slate-100/50 dark:bg-slate-900">
+                    ${activePartner ? `
+                      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <button type="button" onclick="window._zaloActivePartnerId=null; handleRoute();" class="sm:hidden w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center"><i class="fa-solid fa-arrow-left text-xs"></i></button>
+                          <img src="${activePartner.avatar}" class="w-9 h-9 rounded-full object-cover shrink-0" />
+                          <div class="min-w-0">
+                            <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(activePartner.name)}</div>
+                            <div class="text-[10px] ${activePartner.online ? 'text-emerald-600' : 'text-slate-400'} font-semibold">${activePartner.online ? '● Đang hoạt động' : '● Ngoại tuyến'}</div>
+                          </div>
+                        </div>
+                      </div>
+                      <div id="dm-chat-box" class="flex-1 p-4 overflow-y-auto space-y-2.5">
+                        ${activeMsgs.length ? activeMsgs.map(m => {
+                          const isMine = m.fromId === currentUser.id;
+                          return `
+                            <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
+                              <div class="max-w-[85%] px-3.5 py-2.5 rounded-2xl text-xs shadow-sm ${isMine ? 'bg-sky-600 text-white rounded-br-none' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-none border border-slate-200/70 dark:border-slate-700'}">
+                                <div class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</div>
+                                <div class="text-[9px] mt-1 opacity-75 text-right">${escapeHtml(m.time)} ${isMine ? (m.read ? '• Đã xem' : '• Đã gửi') : ''}</div>
+                              </div>
+                            </div>
+                          `;
+                        }).join('') : `<div class="text-center text-xs text-slate-400 py-16">Bắt đầu trò chuyện với ${escapeHtml(activePartner.name)} ngay!</div>`}
+                      </div>
+                      <form onsubmit="sendDirectMessage(event, '${activePartner.id}')" class="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div class="flex gap-2 items-end">
+                          <textarea id="dm-text-input" required rows="2" maxlength="2000" placeholder="Nhập tin nhắn tới ${escapeHtml(activePartner.name)}..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.form.requestSubmit();}" class="flex-1 resize-none px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-sky-500"></textarea>
+                          <button type="submit" class="h-10 px-4 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold shadow"><i class="fa-solid fa-paper-plane"></i></button>
+                        </div>
+                      </form>
+                    ` : `
+                      <div class="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400 space-y-2">
+                        <div class="w-16 h-16 rounded-2xl bg-sky-50 dark:bg-sky-950 text-sky-500 flex items-center justify-center text-2xl"><i class="fa-solid fa-comments"></i></div>
+                        <div class="text-sm font-extrabold text-slate-700 dark:text-slate-200">Chọn một người để bắt đầu chat</div>
+                        <div class="text-xs max-w-xs">Người vừa nhắn tin sẽ tự động được đẩy lên đầu danh sách bên trái giống Zalo PC.</div>
+                      </div>
+                    `}
+                  </div>
+                </div>
+              `;
+            })()}
           </div>
         </div>
       `;
@@ -6575,15 +7104,28 @@
       handleRoute();
     }
 
+    function openZaloConversation(partnerId) {
+      window._zaloActivePartnerId = partnerId;
+      let changed = false;
+      DB.directMessages.forEach(m => {
+        if (m.fromId === partnerId && m.toId === currentUser.id && !m.read) {
+          m.read = true;
+          changed = true;
+        }
+      });
+      if (changed) saveDB();
+      handleRoute();
+    }
+
     function sendDirectMessage(e, toId) {
       e.preventDefault();
       const input = document.getElementById('dm-text-input');
       const message = String(input?.value || '').trim().slice(0, 2000);
       const recipient = DB.users.find(u => u.id === toId);
       if (!message || !recipient || toId === currentUser.id) return;
-      if (currentUser.role !== 'admin' && recipient.role !== 'admin') { showToast('Bạn chỉ có thể nhắn tin trực tiếp với Admin.', 'warning'); return; }
       const now = new Date();
-      DB.directMessages.push({ id: 'dm_' + Date.now() + '_' + Math.random().toString(36).slice(2,7), fromId: currentUser.id, fromName: currentUser.name, toId, text: message, attachment: '', time: `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`, sentAt: now.toISOString(), read: false });
+      DB.directMessages.push({ id: 'dm_' + Date.now() + '_' + Math.random().toString(36).slice(2,7), fromId: currentUser.id, fromName: currentUser.name, toId, text: message, attachment: '', time: `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`, sentAt: now.toISOString(), ts: now.getTime(), read: false });
+      window._zaloActivePartnerId = toId;
       saveDB();
       handleRoute();
     }
@@ -7023,6 +7565,7 @@
             <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
               <button onclick="showAdminPanel('schedule')" class="group text-left p-4 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 hover:border-indigo-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-calendar-week"></i></span><b class="block text-sm">Thời khóa biểu</b><span class="block text-[10px] text-slate-500 mt-1">Lịch theo thứ, tuần và tháng</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
               <button onclick="showAdminPanel('students')" class="group text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-users-gear"></i></span><b class="block text-sm">Học sinh</b><span class="block text-[10px] text-slate-500 mt-1">Tài khoản và phân quyền khóa học</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
+              <button onclick="showAdminPanel('teachers')" class="group text-left p-4 rounded-2xl border border-teal-200 dark:border-teal-900 bg-white dark:bg-slate-900 hover:border-teal-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-teal-100 dark:bg-teal-950 text-teal-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-chalkboard-user"></i></span><b class="block text-sm">Quản trị Giáo viên</b><span class="block text-[10px] text-slate-500 mt-1">Phân công quyền hạn trên web</span><span class="text-[10px] text-teal-600 font-bold mt-3 block">Mở quản lý →</span></button>
               <button onclick="showAdminPanel('popups')" class="group text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-sky-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-950 text-sky-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-window-restore"></i></span><b class="block text-sm">Popup / Link</b><span class="block text-[10px] text-slate-500 mt-1">Tạo, sửa và xem trước popup</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
               <button onclick="showAdminPanel('system')" class="group text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-sliders"></i></span><b class="block text-sm">Hệ thống</b><span class="block text-[10px] text-slate-500 mt-1">Thông báo và cài đặt bảo trì</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
               <button onclick="showAdminPanel('logs')" class="group text-left p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-violet-500 hover:shadow-lg transition"><span class="w-10 h-10 rounded-xl bg-violet-100 dark:bg-violet-950 text-violet-600 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-clock-rotate-left"></i></span><b class="block text-sm">Nhật ký</b><span class="block text-[10px] text-slate-500 mt-1">Theo dõi hoạt động quản trị</span><span class="text-[10px] text-indigo-600 font-bold mt-3 block">Mở quản lý →</span></button>
@@ -7166,7 +7709,63 @@
             </div>
           </div>
 
-          <section id="admin-panel-backups" class="admin-management-panel hidden bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-emerald-200 dark:border-emerald-900 shadow-sm space-y-4">
+          <section id="admin-panel-teachers" class="admin-management-panel hidden bg-white dark:bg-slate-900 p-6 rounded-3xl border border-teal-200 dark:border-teal-900 shadow-sm space-y-4">
+            ${(() => {
+              const teachers = DB.users.filter(u => u.role === 'teacher');
+              const permLabels = [
+                ['manageCourses', 'Khóa học 4 cấp'],
+                ['manageLibrary', 'Thư viện'],
+                ['manageLive', 'Phòng Live'],
+                ['manageExams', 'Đề thi thử'],
+                ['manageSchedules', 'Thời khóa biểu'],
+                ['manageForum', 'Diễn đàn & Chat 1-1'],
+                ['manageReports', 'Báo cáo & Khảo sát'],
+                ['managePopups', 'Popup']
+              ];
+              return `
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-base font-extrabold text-slate-800 dark:text-white"><i class="fa-solid fa-chalkboard-user text-teal-600 mr-2"></i>Quản Trị Giáo Viên & Phân Công Quyền Trên Web (${teachers.length} giáo viên)</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Bật/tắt từng quyền cụ thể để quy định giáo viên được phép thao tác những tính năng nào trên hệ thống.</p>
+                  </div>
+                  <button onclick="openAdminCreateTeacherModal()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">+ Thêm Tài Khoản Giáo Viên</button>
+                </div>
+                <div class="space-y-3">
+                  ${teachers.length ? teachers.map(t => `
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
+                      <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                          <img src="${t.avatar}" class="w-11 h-11 rounded-full object-cover" />
+                          <div>
+                            <div class="font-extrabold text-sm text-slate-900 dark:text-white">${escapeHtml(t.name)}</div>
+                            <div class="text-xs text-slate-500">${escapeHtml(t.email)} • MK: <code>${escapeHtml(t.password || '******')}</code></div>
+                          </div>
+                        </div>
+                        <div class="flex gap-2 text-xs">
+                          <button onclick="adminResetUserPassword('${t.id}')" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-bold">Đổi MK</button>
+                          <button onclick="adminToggleLockUser('${t.id}')" class="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 font-bold">${t.status === 'active' ? 'Khóa' : 'Mở'}</button>
+                          <button onclick="adminDeleteUser('${t.id}')" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-700 font-bold">Xóa</button>
+                        </div>
+                      </div>
+                      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                        ${permLabels.map(([key, label]) => {
+                          const enabled = Boolean(t.teacherPermissions?.[key]);
+                          return `
+                            <label class="flex items-center gap-2 p-2 rounded-xl border cursor-pointer ${enabled ? 'bg-teal-50 dark:bg-teal-950/50 border-teal-400 text-teal-800 dark:text-teal-200' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500'}">
+                              <input type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleTeacherPermission('${t.id}', '${key}', this.checked)" class="accent-teal-600" />
+                              <span class="font-bold">${label}</span>
+                            </label>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+                  `).join('') : '<div class="p-8 text-center text-xs text-slate-400 border border-dashed rounded-2xl">Chưa có tài khoản giáo viên nào. Hãy bấm <b>"+ Thêm Tài Khoản Giáo Viên"</b> để tạo và phân công quyền.</div>'}
+                </div>
+              `;
+            })()}
+          </section>
+
+                    <section id="admin-panel-backups" class="admin-management-panel hidden bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-emerald-200 dark:border-emerald-900 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div><h2 class="text-base font-extrabold"><i class="fa-solid fa-shield-halved text-emerald-600 mr-2"></i>Trung tâm sao lưu & phục hồi</h2>
                 <p class="text-xs text-slate-500 mt-1">Lưu phiên bản trước mỗi lần cập nhật dữ liệu; giữ tối đa ${RECOVERY_KEEP_LIMIT} phiên bản gần nhất.</p></div>
@@ -7322,6 +7921,61 @@
       handleRoute();
     }
 
+    function openAdminCreateTeacherModal() {
+      openModal('Thêm Tài Khoản Giáo Viên Mới', `
+        <form onsubmit="saveAdminCreatedTeacher(event)" class="space-y-3 text-xs">
+          <input id="adm-t-name" required placeholder="Họ và tên giáo viên (VD: Cô Nguyễn Lan Anh)..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <input id="adm-t-email" type="email" required placeholder="Email đăng nhập..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <input id="adm-t-pass" required placeholder="Mật khẩu..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <input id="adm-t-school" placeholder="Chuyên môn / Bộ môn (VD: Giáo viên Toán)..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <button type="submit" class="w-full py-3 rounded-xl bg-teal-600 text-white font-bold text-sm">Tạo Tài Khoản Giáo Viên</button>
+        </form>
+      `, 'max-w-md');
+    }
+
+    function saveAdminCreatedTeacher(e) {
+      e.preventDefault();
+      const name = document.getElementById('adm-t-name').value.trim();
+      const email = document.getElementById('adm-t-email').value.trim().toLowerCase();
+      if (DB.users.some(u => u.email.toLowerCase() === email)) { showToast('Email đã tồn tại!', 'error'); return; }
+      DB.users.push({
+        id: 'u_teacher_' + Date.now(),
+        name,
+        email,
+        password: document.getElementById('adm-t-pass').value.trim(),
+        role: 'teacher',
+        phone: '',
+        school: document.getElementById('adm-t-school').value.trim() || 'Giáo viên bộ môn',
+        target: 'Giảng dạy & Hỗ trợ học viên',
+        avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=0d9488&color=fff&bold=true`,
+        status: 'active',
+        online: false,
+        points: 1000,
+        badges: ['Giáo Viên EduMaster'],
+        allowedCourses: DB.courses.map(c => c.id),
+        unlockedLibraryIds: DB.library.map(l => l.id),
+        unlockedLiveIds: DB.liveRooms.map(r => r.id),
+        teacherPermissions: { manageCourses: true, manageLibrary: true, manageLive: true, manageExams: true, manageSchedules: true, manageForum: true, manageReports: false, managePopups: false },
+        analytics: { weeklyStudyHours: [2,2,2,2,2,2,2], examScores: [], courseTimeDistribution: {}, webAccessMinutes: [30,30,30,30,30,30,30] },
+        scheduleEvents: []
+      });
+      saveDB();
+      closeModal();
+      showToast('Đã tạo tài khoản Giáo viên và phân quyền mặc định!', 'success');
+      handleRoute();
+    }
+
+    function toggleTeacherPermission(teacherId, permKey, checked) {
+      const t = DB.users.find(u => u.id === teacherId);
+      if (!t) return;
+      if (!t.teacherPermissions) t.teacherPermissions = {};
+      t.teacherPermissions[permKey] = Boolean(checked);
+      addAuditLog(currentUser.name, `Cập nhật quyền "${permKey}" cho giáo viên ${t.name}`);
+      saveDB();
+      showToast(`Đã cập nhật quyền cho ${t.name}`, 'success');
+      handleRoute();
+    }
+
     function adminBroadcastNotification(e) {
       e.preventDefault();
       DB.notifications.unshift({
@@ -7415,6 +8069,10 @@
       deleteScheduleEvent,
       openEmbeddedViewer,
       extractYouTubeId, playMediaContent, onPlayerStateChange, customPlayPause, customSeek, customSeekToPercent, customVolume, customSpeed, customQuality, customToggleFullscreen,
+      openZaloConversation, attachCurrentVideoTimestampToQA, addLessonComment, deleteLessonComment,
+      toggleRaiseHand, adminLowerHand, sendLiveReaction, openLivePollModal, createLivePoll, voteLivePoll, closeLivePoll,
+      clearAllExamSubmissions, openAdminCreateTeacherModal, saveAdminCreatedTeacher, toggleTeacherPermission,
+      hasPermission, isStaff,
       toggleSaveToMyLibrary, openEditExamModal, deleteExamSubmission, canViewPopup,
       toggleCustomPlay,
       videoTogglePlay, videoSeekRelative, videoSeekFromRange, videoSetVolume, videoToggleMute, videoCycleRate, videoToggleTheater, videoToggleFullscreen,
@@ -7508,8 +8166,17 @@
     });
 
     document.addEventListener('contextmenu', e => {
-      if (DB.settings && DB.settings.antiRightClick) {
+      if (DB.settings?.antiRightClick && !isStaff()) {
         e.preventDefault();
+      }
+    });
+    document.addEventListener('keydown', e => {
+      if (isStaff()) return;
+      if (DB.settings?.antiRightClick || activeExamSession) {
+        if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && ['I','J','C','i','j','c'].includes(e.key)) || (e.ctrlKey && ['u','U','s','S'].includes(e.key))) {
+          e.preventDefault();
+          showToast('Tính năng này bị khóa để bảo vệ bản quyền nội dung!', 'warning');
+        }
       }
     });
 
