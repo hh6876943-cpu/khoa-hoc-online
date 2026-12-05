@@ -223,12 +223,53 @@
     </div>
   </div>
 
+  <!-- ==================== TRANG CHỦ CÔNG KHAI KHI CHƯA ĐĂNG NHẬP ==================== -->
+  <div id="public-landing-view" class="hidden min-h-screen flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <!-- Top Public Navbar -->
+    <header class="sticky top-0 z-40 glass-nav bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 shadow-sm">
+      <div class="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 cursor-pointer" onclick="window.scrollTo({top:0,behavior:'smooth'})">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/25">
+            <i class="fa-solid fa-graduation-cap text-lg"></i>
+          </div>
+          <div>
+            <div class="font-display font-extrabold text-base leading-none">EduMaster<span class="text-indigo-600 dark:text-indigo-400">Pro</span></div>
+            <div class="text-[10px] text-slate-400 font-semibold uppercase mt-0.5">Học Trực Tuyến 2026</div>
+          </div>
+        </div>
+        <nav class="hidden md:flex items-center gap-6 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <a href="#pub-courses" class="hover:text-indigo-600 transition">Khóa học nổi bật</a>
+          <a href="#pub-store" class="hover:text-indigo-600 transition">Gian sách & Tài liệu</a>
+          <a href="#pub-features" class="hover:text-indigo-600 transition">Tính năng nổi bật</a>
+          <a href="#pub-about" class="hover:text-indigo-600 transition">Giới thiệu</a>
+        </nav>
+        <div class="flex items-center gap-2">
+          <button onclick="toggleDarkMode()" title="Đổi giao diện Sáng / Tối" class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-amber-300 flex items-center justify-center transition">
+            <i class="fa-solid fa-circle-half-stroke"></i>
+          </button>
+          <button onclick="openCartModal()" class="relative px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-extrabold flex items-center gap-1.5 hover:bg-amber-100 transition">
+            <i class="fa-solid fa-cart-shopping"></i>
+            <span class="hidden sm:inline">Giỏ hàng</span>
+            <span id="public-cart-badge" class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">0</span>
+          </button>
+          <button onclick="showAuthScreen('login')" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-extrabold shadow-lg shadow-indigo-500/25 transition">
+            Đăng nhập / Đăng ký
+          </button>
+        </div>
+      </div>
+    </header>
+    <div id="public-landing-content" class="flex-1"></div>
+  </div>
+
   <!-- ==================== MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ ==================== -->
   <div id="auth-view" class="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-4 relative overflow-hidden">
     <div class="absolute -top-32 -left-32 w-96 h-96 bg-indigo-500/20 rounded-full blur-3xl"></div>
     <div class="absolute -bottom-32 -right-32 w-96 h-96 bg-emerald-500/20 rounded-full blur-3xl"></div>
 
     <!-- Nút chuyển Dark/Light ở góc màn hình Auth -->
+    <button id="auth-back-landing-btn" onclick="showPublicLanding()" class="fixed top-5 left-5 z-20 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white backdrop-blur-md border border-white/20 text-xs font-bold flex items-center gap-2 transition">
+      <i class="fa-solid fa-arrow-left"></i><span>Trang giới thiệu & Khóa học</span>
+    </button>
     <button onclick="toggleDarkMode()" title="Chuyển giao diện Sáng / Tối" class="fixed top-5 right-5 z-20 w-11 h-11 rounded-2xl bg-white/10 hover:bg-white/20 text-white backdrop-blur-md border border-white/20 flex items-center justify-center transition">
       <i class="fa-solid fa-circle-half-stroke"></i>
     </button>
@@ -396,6 +437,10 @@
               <span class="hidden md:inline">Hướng dẫn</span>
             </button>
 
+            <button onclick="openCartModal()" title="Giỏ hàng" class="relative w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 text-amber-600 dark:text-amber-300 flex items-center justify-center transition">
+              <i class="fa-solid fa-cart-shopping"></i>
+              <span id="app-cart-badge" class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+            </button>
             <button onclick="toggleDarkMode()" title="Chuyển chế độ Sáng / Tối" class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-slate-700 text-slate-700 dark:text-amber-300 flex items-center justify-center transition">
               <i id="theme-toggle-icon" class="fa-solid fa-moon"></i>
             </button>
@@ -458,6 +503,15 @@
     </footer>
   </div>
 
+  <!-- ==================== BONG BÓNG CHAT NỔI DƯỚI GÓC ==================== -->
+  <div id="floating-chat-root" class="hidden fixed bottom-5 right-5 z-[8500] flex flex-col items-end gap-3">
+    <div id="floating-chat-box" class="hidden w-[92vw] sm:w-[390px] h-[500px] bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 flex-col overflow-hidden"></div>
+    <button onclick="toggleFloatingChat()" class="relative w-14 h-14 rounded-full bg-gradient-to-br from-sky-500 via-indigo-600 to-violet-600 text-white shadow-2xl shadow-indigo-500/40 hover:scale-105 transition flex items-center justify-center text-2xl" title="Chat trực tiếp với Admin & Giáo viên">
+      <i class="fa-solid fa-comments"></i>
+      <span id="floating-chat-badge" class="hidden absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-rose-600 text-white text-[11px] font-extrabold flex items-center justify-center border-2 border-white">0</span>
+    </button>
+  </div>
+
   <!-- Vùng ẩn dùng riêng cho in Giấy Chứng Nhận -->
   <div id="certificate-print-area" class="hidden"></div>
 
@@ -503,6 +557,7 @@
         maintenanceMode: false,
         antiRightClick: false,
         featureMaintenance: { exam: false, chat: false },
+        lockHomePage: false,
         countdowns: {
           tnthpt: '2027-06-26T07:30:00',
           vact: '2027-03-28T08:00:00',
@@ -833,6 +888,78 @@
           createdAt: '2026-11-22'
         }
       ],
+      chatGroups: [
+        {
+          id: 'grp_all_students',
+          name: 'Nhóm Học Tập Chung 2026',
+          visibility: 'all',
+          memberIds: [],
+          courseIds: [],
+          createdBy: 'u_admin',
+          messages: [
+            { id: 'gm_1', fromId: 'u_admin', fromName: 'Thầy Nguyễn Minh Quân (Admin)', text: 'Chào mừng cả lớp đến với nhóm học tập chung!', time: '09:00', ts: 1700000000000 }
+          ]
+        }
+      ],
+      storeItems: [
+        {
+          id: 'st_course_1',
+          type: 'course',
+          refId: 'big_1',
+          title: 'Chinh Phục Toán 12 Toàn Diện (TNTHPT & ĐGNL)',
+          category: 'Toán Học',
+          level: 'Cơ bản → 9.5+',
+          teacher: 'Thầy Nguyễn Minh Quân',
+          durationText: '45 giờ • 12 bài học',
+          rating: 4.9,
+          reviews: 2140,
+          price: 590000,
+          originalPrice: 1290000,
+          thumbnail: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=800&q=80',
+          description: 'Lộ trình 4 cấp bài bản từ nền tảng 8+ đến vận dụng cao 9.5+ bám sát đề minh họa mới nhất.',
+          onSale: true,
+          showInBookstore: true,
+          showOnHome: true
+        },
+        {
+          id: 'st_course_2',
+          type: 'course',
+          refId: 'big_2',
+          title: 'Luyện Đề Thực Chiến ĐGNL VACT & Tư Duy TSA 2026',
+          category: 'ĐGNL & TSA',
+          level: 'Chuyên sâu',
+          teacher: 'Thầy Nguyễn Minh Quân',
+          durationText: '36 giờ • 20 đề',
+          rating: 4.9,
+          reviews: 1520,
+          price: 490000,
+          originalPrice: 990000,
+          thumbnail: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
+          description: 'Khóa luyện đề chuyên sâu rèn phản xạ tư duy logic, đọc hiểu khoa học và giải quyết vấn đề.',
+          onSale: true,
+          showInBookstore: true,
+          showOnHome: true
+        },
+        {
+          id: 'st_book_1',
+          type: 'book',
+          refId: '',
+          title: 'Sách Tuyển Tập 30 Đề Tinh Hoa Toán 12 & Giải Chi Tiết',
+          category: 'Sách In & Ebook',
+          level: 'Mọi trình độ',
+          teacher: 'Ban Chuyên Môn EduMaster',
+          durationText: '320 trang • Kèm mã VIP',
+          rating: 5.0,
+          reviews: 980,
+          price: 199000,
+          originalPrice: 350000,
+          thumbnail: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=80',
+          description: 'In màu sắc nét, kèm mã kích hoạt kho video chữa từng câu trên website.',
+          onSale: true,
+          showInBookstore: true,
+          showOnHome: true
+        }
+      ],
       orders: [
         {
           id: 'ord_1',
@@ -1020,6 +1147,14 @@
         responses: Array.isArray(s.responses) ? s.responses : []
       })) : [];
       merged.lessonComments = (raw.lessonComments && typeof raw.lessonComments === 'object') ? raw.lessonComments : {};
+      merged.chatGroups = Array.isArray(raw.chatGroups) ? raw.chatGroups.map(g => ({
+        ...g,
+        visibility: g.visibility || 'selected',
+        memberIds: Array.isArray(g.memberIds) ? g.memberIds : [],
+        courseIds: Array.isArray(g.courseIds) ? g.courseIds : [],
+        messages: Array.isArray(g.messages) ? g.messages : []
+      })) : base.chatGroups;
+      merged.storeItems = Array.isArray(raw.storeItems) ? raw.storeItems : base.storeItems;
       merged.auditLogs = Array.isArray(raw.auditLogs) ? raw.auditLogs : [];
       return merged;
     }
@@ -1092,6 +1227,8 @@
 
     function updateStudyStreakAndDailyTask(taskKey = null) {
       if (!currentUser) return;
+      renderFloatingChatWidget();
+      updateCartBadges();
       const user = DB.users.find(u => u.id === currentUser.id);
       if (!user) return;
       const today = new Date().toISOString().slice(0, 10);
@@ -1912,10 +2049,12 @@
         saveDB();
       }
       currentUser = null;
+      isFloatingChatOpen = false;
+      document.getElementById('floating-chat-root')?.classList.add('hidden');
       sessionStorage.removeItem('EDUMASTER_CURRENT_UID');
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('flex');
-      document.getElementById('auth-view').classList.remove('hidden');
+      if (DB.settings?.lockHomePage) showAuthScreen('login'); else showPublicLanding();
       showToast('Đã đăng xuất an toàn.', 'info');
     }
 
@@ -2339,7 +2478,7 @@
           </div>
 
           <!-- CHUỖI NGÀY HỌC LIÊN TIẾP (STUDY STREAK) & NHIỆM VỤ NGÀY -->
-          ${(() => {
+          ${DB.settings?.lockHomePage ? '' : (() => {
             const st = user.streak || { count: 1, bestStreak: 1 };
             const dt = user.dailyTasks || { watchedVideo: false, completedExam: false, postedNoteOrForum: false };
             const doneCount = [dt.watchedVideo, dt.completedExam, dt.postedNoteOrForum].filter(Boolean).length;
@@ -2414,7 +2553,7 @@
           </div>
 
           <!-- THỜI KHÓA BIỂU CHUNG DO ADMIN QUẢN LÝ -->
-          <div id="class-schedule-calendar">${renderClassScheduleCalendar()}</div>
+          ${DB.settings?.lockHomePage ? '' : `<div id="class-schedule-calendar">${renderClassScheduleCalendar()}</div>`}
 
           <!-- BẢNG THÔNG BÁO & LỊCH HỌC CÁ NHÂN -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -4441,7 +4580,54 @@
             </div>
           ` : ''}
 
-          <!-- DANH SÁCH ĐƠN HÀNG (CÓ SỬA / XÓA CHO ADMIN) -->
+          <!-- GIAN HÀNG KHÓA HỌC, SÁCH & TÀI LIỆU ĐANG BÁN -->
+          <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-extrabold text-slate-900 dark:text-white"><i class="fa-solid fa-bag-shopping text-indigo-600 mr-2"></i>Gian Hàng Khóa Học, Sách & Tài Liệu Đang Bán</h2>
+                <p class="text-xs text-slate-500">Các khóa học, sách và tài liệu do Admin chọn đăng bán — bấm Thêm vào giỏ hoặc Mua ngay.</p>
+              </div>
+              ${isAdmin ? `<button onclick="openManageStoreItemModal()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">+ Đăng Bán Khóa / Sách / Tài Liệu</button>` : ''}
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              ${(DB.storeItems || []).filter(it => isAdmin || (it.onSale !== false && it.showInBookstore !== false)).map(it => `
+                <div class="bg-slate-50 dark:bg-slate-800/70 rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col justify-between">
+                  <div>
+                    <div class="relative h-40 bg-slate-800 overflow-hidden">
+                      <img src="${escapeHtml(it.thumbnail || 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=800&q=80')}" class="w-full h-full object-cover" />
+                      <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-slate-950/75 text-white text-[10px] font-bold">${escapeHtml(it.category || it.type)}</span>
+                      ${!it.onSale ? '<span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">Đang ẩn</span>' : ''}
+                    </div>
+                    <div class="p-4 space-y-1.5">
+                      <h3 class="text-sm font-extrabold text-slate-900 dark:text-white line-clamp-2">${escapeHtml(it.title)}</h3>
+                      <div class="text-[11px] text-slate-500">${escapeHtml(it.teacher || '')} • ${escapeHtml(it.durationText || '')}</div>
+                      <p class="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">${escapeHtml(it.description || '')}</p>
+                    </div>
+                  </div>
+                  <div class="p-4 pt-2 border-t border-slate-200/70 dark:border-slate-700 space-y-2">
+                    <div class="flex items-center justify-between">
+                      <div>
+                        <span class="text-base font-extrabold text-indigo-600">${formatVND(it.price)}</span>
+                        ${Number(it.originalPrice||0) > Number(it.price||0) ? `<span class="text-[11px] text-slate-400 line-through ml-1">${formatVND(it.originalPrice)}</span>` : ''}
+                      </div>
+                      <div class="flex gap-1.5">
+                        <button onclick="addToCart('${it.id}', false)" class="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold"><i class="fa-solid fa-cart-plus"></i></button>
+                        <button onclick="addToCart('${it.id}', true)" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold">Mua ngay</button>
+                      </div>
+                    </div>
+                    ${isAdmin ? `
+                      <div class="flex justify-end gap-2 text-[11px]">
+                        <button onclick="openManageStoreItemModal('${it.id}')" class="text-indigo-600 font-bold hover:underline">Sửa</button>
+                        <button onclick="deleteStoreItem('${it.id}')" class="text-rose-600 font-bold hover:underline">Xóa</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+              `).join('') || '<div class="col-span-full text-center py-6 text-xs text-slate-400">Chưa có sản phẩm nào được đăng bán.</div>'}
+            </div>
+          </div>
+
+                    <!-- DANH SÁCH ĐƠN HÀNG (CÓ SỬA / XÓA CHO ADMIN) -->
           <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-base font-extrabold text-slate-900 dark:text-white">
@@ -4654,6 +4840,81 @@
       addAuditLog(currentUser.name, `Tạo đơn hàng ${newOrd.orderCode}`);
       saveDB();
       showToast('Đã tạo đơn hàng mới cho học sinh!', 'success');
+      handleRoute();
+    }
+
+    function openManageStoreItemModal(editId = '') {
+      const it = editId ? (DB.storeItems || []).find(x => x.id === editId) : null;
+      openModal(it ? 'Chỉnh Sửa Sản Phẩm Gian Sách' : 'Đăng Bán Khóa Học / Sách / Tài Liệu', `
+        <form onsubmit="saveStoreItem(event, '${editId}')" class="space-y-3 text-xs">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select id="si-type" class="px-3 py-2 rounded-xl border bg-white dark:bg-slate-800">
+              <option value="course" ${it?.type==='course'?'selected':''}>Khóa học</option>
+              <option value="book" ${it?.type==='book'?'selected':''}>Sách in / Ebook</option>
+              <option value="document" ${it?.type==='document'?'selected':''}>Tài liệu VIP</option>
+            </select>
+            <select id="si-ref" class="px-3 py-2 rounded-xl border bg-white dark:bg-slate-800">
+              <option value="">-- Liên kết Khóa học / Tài liệu (tùy chọn) --</option>
+              ${DB.courses.map(c => `<option value="${c.id}" ${it?.refId===c.id?'selected':''}>Khóa: ${escapeHtml(c.title)}</option>`).join('')}
+              ${DB.library.map(l => `<option value="${l.id}" ${it?.refId===l.id?'selected':''}>TL: ${escapeHtml(l.title)}</option>`).join('')}
+            </select>
+          </div>
+          <input id="si-title" required value="${escapeHtml(it?.title||'')}" placeholder="Tên sản phẩm đăng bán *" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="si-cat" required value="${escapeHtml(it?.category||'Toán Học')}" placeholder="Danh mục (Toán, Sách...)" class="px-3 py-2 rounded-xl border bg-white dark:bg-slate-800" />
+            <input id="si-teacher" value="${escapeHtml(it?.teacher||'EduMaster Pro')}" placeholder="Giảng viên / Tác giả" class="px-3 py-2 rounded-xl border bg-white dark:bg-slate-800" />
+            <input id="si-price" type="number" min="0" required value="${it?.price ?? 490000}" placeholder="Giá bán (VNĐ)" class="px-3 py-2 rounded-xl border bg-white dark:bg-slate-800" />
+            <input id="si-orig" type="number" min="0" value="${it?.originalPrice ?? 890000}" placeholder="Giá gốc gạch ngang" class="px-3 py-2 rounded-xl border bg-white dark:bg-slate-800" />
+          </div>
+          <input id="si-thumb" value="${escapeHtml(it?.thumbnail||'')}" placeholder="Link ảnh bìa sản phẩm..." class="w-full px-3 py-2 rounded-xl border bg-white dark:bg-slate-800" />
+          <textarea id="si-desc" rows="2" placeholder="Mô tả ngắn..." class="w-full px-3 py-2 rounded-xl border bg-white dark:bg-slate-800">${escapeHtml(it?.description||'')}</textarea>
+          <div class="flex flex-wrap gap-4 font-bold">
+            <label class="flex items-center gap-1.5"><input id="si-sale" type="checkbox" ${it?.onSale===false?'':'checked'} /> Đang mở bán</label>
+            <label class="flex items-center gap-1.5"><input id="si-home" type="checkbox" ${it?.showOnHome===false?'':'checked'} /> Hiện trên Trang chủ</label>
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold">Lưu Sản Phẩm</button>
+        </form>
+      `, 'max-w-lg');
+    }
+
+    function saveStoreItem(e, editId = '') {
+      e.preventDefault();
+      DB.storeItems = DB.storeItems || [];
+      const obj = {
+        id: editId || ('si_' + Date.now()),
+        type: document.getElementById('si-type').value,
+        refId: document.getElementById('si-ref').value,
+        title: document.getElementById('si-title').value.trim(),
+        category: document.getElementById('si-cat').value.trim(),
+        level: 'Nổi bật',
+        teacher: document.getElementById('si-teacher').value.trim(),
+        durationText: 'Trọn bộ 2026',
+        rating: 4.9,
+        reviews: 1200,
+        price: Number(document.getElementById('si-price').value || 0),
+        originalPrice: Number(document.getElementById('si-orig').value || 0),
+        thumbnail: document.getElementById('si-thumb').value.trim() || 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=800&q=80',
+        description: document.getElementById('si-desc').value.trim(),
+        onSale: document.getElementById('si-sale').checked,
+        showInBookstore: true,
+        showOnHome: document.getElementById('si-home').checked
+      };
+      if (editId) {
+        const idx = DB.storeItems.findIndex(x => x.id === editId);
+        if (idx >= 0) DB.storeItems[idx] = obj;
+      } else {
+        DB.storeItems.unshift(obj);
+      }
+      saveDB();
+      closeModal();
+      showToast('Đã lưu sản phẩm vào Gian sách & Trang chủ!', 'success');
+      handleRoute();
+    }
+
+    function deleteStoreItem(id) {
+      if (!confirm('Xóa sản phẩm này khỏi Gian sách?')) return;
+      DB.storeItems = (DB.storeItems || []).filter(x => x.id !== id);
+      saveDB();
       handleRoute();
     }
 
@@ -5027,6 +5288,49 @@
       }
     }
 
+    function formatLiveMultiUrl(rawUrl) {
+      const url = String(rawUrl || '').trim();
+      if (!url) return { mode: 'empty', src: '' };
+      if (/\.(mp4|webm|ogg)(\?|$)/i.test(url)) return { mode: 'video', src: url };
+      const ytId = extractYouTubeId(url);
+      if (ytId) return { mode: 'iframe', src: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0` };
+      if (/youtube\.com\/live\//i.test(url)) {
+        const lid = url.split('/live/')[1].split(/[?#]/)[0];
+        if (lid) return { mode: 'iframe', src: `https://www.youtube.com/embed/${lid}?autoplay=1&rel=0` };
+      }
+      if (/facebook\.com/i.test(url) && !/plugins\/video\.php/i.test(url)) {
+        return { mode: 'iframe', src: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false&autoplay=true` };
+      }
+      const vimeoMatch = url.match(/vimeo\.com\/(\d+)/i);
+      if (vimeoMatch) return { mode: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1` };
+      if (/drive\.google\.com|docs\.google\.com/i.test(url)) {
+        return { mode: 'iframe', src: url.replace('/view', '/preview').replace('/edit', '/preview') };
+      }
+      return { mode: 'iframe', src: url };
+    }
+
+    function renderLiveMediaEmbed(room) {
+      const info = formatLiveMultiUrl(room.embedUrl);
+      if (info.mode === 'empty') {
+        return `<div class="w-full h-full flex items-center justify-center text-slate-400 text-xs">Chưa gắn link phát trực tiếp.</div>`;
+      }
+      if (info.mode === 'video') {
+        return `<video id="live-direct-video" src="${escapeHtml(info.src)}" controls autoplay playsinline class="w-full h-full object-contain bg-black"></video>`;
+      }
+      return `<iframe id="live-embed-iframe" src="${escapeHtml(info.src)}" class="w-full h-full border-0" allow="autoplay; camera; microphone; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    }
+
+    function adminEditLiveUrl(roomId) {
+      const room = DB.liveRooms.find(r => r.id === roomId);
+      if (!room || !isStaff()) return;
+      const newUrl = prompt('Dán link phát Live mới (YouTube, Facebook Live, Vimeo, Google Drive, MP4, Meet/Zoom...):', room.embedUrl || '');
+      if (newUrl === null) return;
+      room.embedUrl = newUrl.trim();
+      saveDB();
+      showToast('Đã cập nhật link phát Live!', 'success');
+      handleRoute();
+    }
+
     function renderLivePage(container, routeParts = []) {
       const user = DB.users.find(u => u.id === currentUser.id) || currentUser;
       const isAdmin = user.role === 'admin'; const canManageCourses = isAdmin || hasPermission('manageCourses');
@@ -5201,6 +5505,9 @@
                 <button onclick="adminCallRandomStudent('${room.id}')" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-extrabold shadow">
                   <i class="fa-solid fa-dice mr-1"></i>Gọi ngẫu nhiên
                 </button>
+                <button onclick="adminEditLiveUrl('${room.id}')" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold shadow">
+                  <i class="fa-solid fa-link mr-1"></i>Đổi link phát
+                </button>
               ` : ''}
               <button onclick="copyShareLink('${roomUrl}')" class="px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs font-bold border border-indigo-200 dark:border-indigo-800">
                 <i class="fa-solid fa-link mr-1"></i>Link phòng
@@ -5244,7 +5551,7 @@
                 <!-- Khu vực sân khấu chính theo trạng thái Live -->
                 <div id="live-stage-container" class="relative aspect-video bg-black">
                   ${room.status === 'live' ? `
-                    <iframe id="live-embed-iframe" src="${formatEmbedUrl(room.embedUrl)}" class="w-full h-full border-0" allow="autoplay; camera; microphone; fullscreen"></iframe>
+                    ${renderLiveMediaEmbed(room)}
                     <video id="live-screenshare-video" autoplay playsinline muted class="hidden w-full h-full object-contain bg-black"></video>
                   ` : room.status === 'upcoming' ? `
                     <div class="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-indigo-950 via-slate-900 to-violet-950 text-white space-y-4">
@@ -6283,7 +6590,11 @@
                     </div>
                     <h3 class="text-base font-extrabold text-slate-800 dark:text-white group-hover:text-indigo-600 transition mb-2">${escapeHtml(ex.title)}</h3>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">${escapeHtml(ex.description || 'Cấu trúc: Trắc nghiệm 4 phương án, Đúng/Sai 4 ý, Trả lời ngắn.')}</p>
-                    <div class="text-[11px] text-slate-500 mb-2">${ex.examType === 'vact' ? 'Dạng VACT' : 'Dạng TN THPT'} • ${subCount} lượt tham gia</div>
+                    ${(() => {
+                      const myCnt = DB.examSubmissions.filter(s => s.examId === ex.id && s.userId === currentUser.id).length;
+                      const maxTxt = Number(ex.maxAttempts || 0) > 0 ? `${myCnt}/${ex.maxAttempts} lượt` : `${myCnt}/∞ lượt`;
+                      return `<div class="text-[11px] text-slate-500 mb-2">${ex.examType === 'vact' ? 'Dạng VACT' : 'Dạng TN THPT'} • Lượt của bạn: <b>${maxTxt}</b> • ${subCount} bài nộp</div>`;
+                    })()}
                   </div>
                   <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2" onclick="event.stopPropagation()">
                     <a href="${examUrl}" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow">
@@ -6956,7 +7267,14 @@
               .filter(item => !query || item.partner.name.toLowerCase().includes(query) || item.partner.email.toLowerCase().includes(query))
               .sort((a, b) => b.lastTs - a.lastTs || (b.partner.online ? 1 : 0) - (a.partner.online ? 1 : 0));
 
-              const activePartnerId = window._zaloActivePartnerId || null;
+              const myGroups = (DB.chatGroups || []).filter(g => canUserAccessChatGroup(g, currentUser)).map(g => {
+                const lastG = (g.messages || [])[(g.messages || []).length - 1] || null;
+                return { group: g, lastMsg: lastG, lastTs: lastG ? (lastG.ts || 1) : 0 };
+              }).filter(item => !query || item.group.name.toLowerCase().includes(query))
+                .sort((a, b) => b.lastTs - a.lastTs);
+              const activeGroupId = window._zaloActiveGroupId || null;
+              const activeGroup = activeGroupId ? (DB.chatGroups || []).find(g => g.id === activeGroupId) : null;
+              const activePartnerId = activeGroup ? null : (window._zaloActivePartnerId || null);
               const activePartner = activePartnerId ? DB.users.find(u => u.id === activePartnerId) : null;
               const activeMsgs = activePartner
                 ? DB.directMessages.filter(m =>
@@ -6970,9 +7288,9 @@
                   <!-- Danh sách hội thoại bên trái (giống Zalo PC) -->
                   <div class="${activePartner ? 'hidden sm:flex' : 'flex'} w-full sm:w-[42%] flex-col border-r border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
                     <div class="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
-                      <div class="flex items-center justify-between">
-                        <span class="text-xs font-extrabold text-sky-600 dark:text-sky-400 uppercase"><i class="fa-solid fa-comment-dots mr-1.5"></i>Zalo Chat 1-1</span>
-                        <span class="text-[10px] font-bold text-slate-400">${partnersWithMeta.length} liên hệ</span>
+                      <div class="flex items-center justify-between gap-1">
+                        <span class="text-xs font-extrabold text-sky-600 dark:text-sky-400 uppercase"><i class="fa-solid fa-comment-dots mr-1.5"></i>Zalo Chat</span>
+                        ${isStaff() ? `<button type="button" onclick="openCreateChatGroupModal()" class="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">+ Nhóm</button>` : `<span class="text-[10px] font-bold text-slate-400">${partnersWithMeta.length} liên hệ</span>`}
                       </div>
                       <div class="relative">
                         <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
@@ -6980,6 +7298,23 @@
                       </div>
                     </div>
                     <div class="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                      ${myGroups.map(({ group: g, lastMsg }) => {
+                        const isSel = activeGroup && activeGroup.id === g.id;
+                        return `
+                          <button type="button" onclick="openZaloGroup('${g.id}')" class="w-full p-3 text-left flex items-center gap-2.5 transition ${isSel ? 'bg-indigo-50 dark:bg-indigo-950/60 border-l-4 border-indigo-500' : 'hover:bg-white dark:hover:bg-slate-800/70'}">
+                            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shrink-0 font-extrabold text-sm">
+                              <i class="fa-solid fa-users"></i>
+                            </div>
+                            <div class="min-w-0 flex-1">
+                              <div class="flex items-center justify-between gap-1">
+                                <span class="text-xs font-extrabold text-indigo-700 dark:text-indigo-300 truncate">${escapeHtml(g.name)}</span>
+                                <span class="text-[10px] text-slate-400 shrink-0">${lastMsg ? escapeHtml(lastMsg.time) : ''}</span>
+                              </div>
+                              <div class="text-[11px] text-slate-500 truncate mt-0.5">${lastMsg ? escapeHtml(lastMsg.fromName.split(' ').pop() + ': ' + lastMsg.text) : 'Nhóm chat • Nhấn để nhắn'}</div>
+                            </div>
+                          </button>
+                        `;
+                      }).join('')}
                       ${partnersWithMeta.map(({ partner: p, lastMsg, unreadCount }) => {
                         const isSel = activePartner && activePartner.id === p.id;
                         return `
@@ -7007,8 +7342,40 @@
                   </div>
 
                   <!-- Khung hội thoại bên phải -->
-                  <div class="${activePartner ? 'flex' : 'hidden sm:flex'} flex-1 flex-col bg-slate-100/50 dark:bg-slate-900">
-                    ${activePartner ? `
+                  <div class="${(activePartner || activeGroup) ? 'flex' : 'hidden sm:flex'} flex-1 flex-col bg-slate-100/50 dark:bg-slate-900">
+                    ${activeGroup ? `
+                      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <button type="button" onclick="window._zaloActiveGroupId=null; handleRoute();" class="sm:hidden w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center"><i class="fa-solid fa-arrow-left text-xs"></i></button>
+                          <div class="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0"><i class="fa-solid fa-users text-xs"></i></div>
+                          <div class="min-w-0">
+                            <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(activeGroup.name)}</div>
+                            <div class="text-[10px] text-indigo-600 font-semibold">${activeGroup.visibility === 'all' ? 'Tất cả học sinh' : (activeGroup.visibility === 'course' ? 'Nhóm theo Khóa học' : `${(activeGroup.memberIds||[]).length} thành viên`)}</div>
+                          </div>
+                        </div>
+                        ${isStaff() ? `<button type="button" onclick="deleteChatGroup('${activeGroup.id}')" class="text-rose-500 text-xs font-bold">Xóa nhóm</button>` : ''}
+                      </div>
+                      <div id="dm-chat-box" class="flex-1 p-4 overflow-y-auto space-y-2.5">
+                        ${(activeGroup.messages || []).length ? activeGroup.messages.map(m => {
+                          const isMine = m.fromId === currentUser.id;
+                          return `
+                            <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
+                              <div class="max-w-[85%] px-3.5 py-2.5 rounded-2xl text-xs shadow-sm ${isMine ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-none border border-slate-200/70 dark:border-slate-700'}">
+                                ${!isMine ? `<div class="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 mb-0.5">${escapeHtml(m.fromName)}</div>` : ''}
+                                <div class="whitespace-pre-wrap break-words">${escapeHtml(m.text)}</div>
+                                <div class="text-[9px] mt-1 opacity-75 text-right">${escapeHtml(m.time)}</div>
+                              </div>
+                            </div>
+                          `;
+                        }).join('') : `<div class="text-center text-xs text-slate-400 py-16">Chưa có tin nhắn trong nhóm này.</div>`}
+                      </div>
+                      <form onsubmit="sendGroupMessage(event, '${activeGroup.id}')" class="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div class="flex gap-2 items-end">
+                          <textarea id="grp-text-input" required rows="2" maxlength="2000" placeholder="Nhắn tin vào nhóm ${escapeHtml(activeGroup.name)}..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.form.requestSubmit();}" class="flex-1 resize-none px-3.5 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-indigo-500"></textarea>
+                          <button type="submit" class="h-10 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow"><i class="fa-solid fa-paper-plane"></i></button>
+                        </div>
+                      </form>
+                    ` : activePartner ? `
                       <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2.5 min-w-0">
                           <button type="button" onclick="window._zaloActivePartnerId=null; handleRoute();" class="sm:hidden w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center"><i class="fa-solid fa-arrow-left text-xs"></i></button>
@@ -7102,6 +7469,206 @@
       DB.forumPosts = DB.forumPosts.filter(p => p.id !== postId);
       saveDB();
       handleRoute();
+    }
+
+    function canUserAccessChatGroup(g, user = currentUser) {
+      if (!g || !user) return false;
+      if (user.role === 'admin' || user.role === 'teacher') return true;
+      const vis = g.visibility || 'selected';
+      if (vis === 'all') return true;
+      if (vis === 'course') return (g.courseIds || []).some(cid => (user.allowedCourses || []).includes(cid));
+      return (g.memberIds || []).includes(user.id);
+    }
+
+    function openZaloGroup(groupId) {
+      window._zaloActiveGroupId = groupId;
+      window._zaloActivePartnerId = null;
+      handleRoute();
+    }
+
+    function sendGroupMessage(e, groupId) {
+      e.preventDefault();
+      const inp = document.getElementById('grp-text-input');
+      const text = String(inp?.value || '').trim();
+      const grp = (DB.chatGroups || []).find(g => g.id === groupId);
+      if (!text || !grp) return;
+      const now = new Date();
+      grp.messages = grp.messages || [];
+      grp.messages.push({
+        id: 'gm_' + Date.now(),
+        fromId: currentUser.id,
+        fromName: currentUser.name,
+        text,
+        time: `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`,
+        ts: now.getTime()
+      });
+      saveDB();
+      handleRoute();
+    }
+
+    function openCreateChatGroupModal() {
+      const students = DB.users.filter(u => u.role === 'student' || u.role === 'teacher');
+      openModal('Tạo Nhóm Chat Mới', `
+        <form onsubmit="saveNewChatGroup(event)" class="space-y-3.5 text-xs">
+          <input id="cg-name" required placeholder="Tên nhóm chat (VD: Lớp Toán 12 VIP)..." class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800" />
+          <div class="p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 space-y-2">
+            <div class="font-bold text-indigo-800 dark:text-indigo-200">Chọn thành viên nhóm:</div>
+            <label class="flex items-center gap-2 font-semibold"><input type="radio" name="cg-vis" value="all" checked onchange="document.getElementById('cg-st-box').classList.toggle('hidden',this.value!=='selected');document.getElementById('cg-c-box').classList.toggle('hidden',this.value!=='course')"/> Tất cả học sinh</label>
+            <label class="flex items-center gap-2 font-semibold"><input type="radio" name="cg-vis" value="selected" onchange="document.getElementById('cg-st-box').classList.toggle('hidden',this.value!=='selected');document.getElementById('cg-c-box').classList.toggle('hidden',this.value!=='course')"/> Kích chọn từng học sinh</label>
+            <label class="flex items-center gap-2 font-semibold"><input type="radio" name="cg-vis" value="course" onchange="document.getElementById('cg-st-box').classList.toggle('hidden',this.value!=='selected');document.getElementById('cg-c-box').classList.toggle('hidden',this.value!=='course')"/> Theo Khóa học lớn</label>
+            <div id="cg-st-box" class="hidden max-h-36 overflow-y-auto space-y-1 pt-1">
+              ${students.map(s => `<label class="flex items-center gap-2"><input type="checkbox" class="cg-member-cb" value="${s.id}"/> ${escapeHtml(s.name)} (${s.role==='teacher'?'GV':'HS'})</label>`).join('')}
+            </div>
+            <div id="cg-c-box" class="hidden max-h-36 overflow-y-auto space-y-1 pt-1">
+              ${(DB.courses||[]).map(c => `<label class="flex items-center gap-2"><input type="checkbox" class="cg-course-cb" value="${c.id}"/> ${escapeHtml(c.title)}</label>`).join('')}
+            </div>
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold">Tạo Nhóm Chat</button>
+        </form>
+      `, 'max-w-md');
+    }
+
+    function saveNewChatGroup(e) {
+      e.preventDefault();
+      const vis = document.querySelector('input[name="cg-vis"]:checked')?.value || 'all';
+      const memberIds = vis === 'selected' ? Array.from(document.querySelectorAll('.cg-member-cb:checked')).map(x => x.value) : [];
+      const courseIds = vis === 'course' ? Array.from(document.querySelectorAll('.cg-course-cb:checked')).map(x => x.value) : [];
+      if (vis === 'selected' && !memberIds.length) { showToast('Hãy chọn ít nhất 1 thành viên!', 'warning'); return; }
+      if (vis === 'course' && !courseIds.length) { showToast('Hãy chọn ít nhất 1 khóa học!', 'warning'); return; }
+      DB.chatGroups = DB.chatGroups || [];
+      const grp = {
+        id: 'grp_' + Date.now(),
+        name: document.getElementById('cg-name').value.trim(),
+        visibility: vis,
+        memberIds,
+        courseIds,
+        createdBy: currentUser.id,
+        messages: []
+      };
+      DB.chatGroups.unshift(grp);
+      window._zaloActiveGroupId = grp.id;
+      window._zaloActivePartnerId = null;
+      saveDB();
+      closeModal();
+      showToast('Đã tạo nhóm chat mới!', 'success');
+      handleRoute();
+    }
+
+    function deleteChatGroup(groupId) {
+      if (!isStaff() || !confirm('Xóa nhóm chat này?')) return;
+      DB.chatGroups = (DB.chatGroups || []).filter(g => g.id !== groupId);
+      window._zaloActiveGroupId = null;
+      saveDB();
+      handleRoute();
+    }
+
+    // ==================== BONG BÓNG CHAT NỔI DƯỚI GÓC ====================
+    let isFloatingChatOpen = false;
+    let floatingChatPartnerId = null;
+
+    function toggleFloatingChat(forceOpen = null) {
+      isFloatingChatOpen = typeof forceOpen === 'boolean' ? forceOpen : !isFloatingChatOpen;
+      renderFloatingChatWidget();
+    }
+
+    function selectFloatingPartner(pid) {
+      floatingChatPartnerId = pid;
+      DB.directMessages.forEach(m => {
+        if (m.fromId === pid && m.toId === currentUser.id && !m.read) m.read = true;
+      });
+      saveDB();
+      renderFloatingChatWidget();
+    }
+
+    function sendFloatingChatMsg(e, toId) {
+      e.preventDefault();
+      const inp = document.getElementById('floating-chat-input');
+      const text = String(inp?.value || '').trim();
+      if (!text || !toId) return;
+      const now = new Date();
+      DB.directMessages.push({
+        id: 'dm_' + Date.now() + '_' + Math.random().toString(36).slice(2,6),
+        fromId: currentUser.id,
+        fromName: currentUser.name,
+        toId,
+        text,
+        attachment: '',
+        time: `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`,
+        sentAt: now.toISOString(),
+        ts: now.getTime(),
+        read: false
+      });
+      saveDB();
+      renderFloatingChatWidget();
+    }
+
+    function renderFloatingChatWidget() {
+      const root = document.getElementById('floating-chat-root');
+      const box = document.getElementById('floating-chat-box');
+      const badge = document.getElementById('floating-chat-badge');
+      if (!root || !box || !currentUser) return;
+      root.classList.remove('hidden');
+
+      const partners = isStaff()
+        ? DB.users.filter(u => u.id !== currentUser.id)
+        : DB.users.filter(u => u.role === 'admin' || u.role === 'teacher');
+
+      const totalUnread = DB.directMessages.filter(m => m.toId === currentUser.id && !m.read).length;
+      if (badge) {
+        badge.textContent = totalUnread;
+        badge.classList.toggle('hidden', totalUnread === 0);
+      }
+
+      if (!isFloatingChatOpen) {
+        box.classList.add('hidden');
+        box.classList.remove('flex');
+        return;
+      }
+      box.classList.remove('hidden');
+      box.classList.add('flex');
+
+      const sortedPartners = partners.map(p => {
+        const msgs = DB.directMessages.filter(m => (m.fromId===currentUser.id&&m.toId===p.id)||(m.fromId===p.id&&m.toId===currentUser.id));
+        const last = msgs[msgs.length - 1];
+        return { p, lastTs: last ? (last.ts || 1) : 0, unread: msgs.filter(m => m.fromId===p.id&&m.toId===currentUser.id&&!m.read).length };
+      }).sort((a,b) => b.lastTs - a.lastTs);
+
+      if (!floatingChatPartnerId && sortedPartners.length) floatingChatPartnerId = sortedPartners[0].p.id;
+      const activeP = DB.users.find(u => u.id === floatingChatPartnerId) || sortedPartners[0]?.p || null;
+      const msgs = activeP ? DB.directMessages.filter(m => (m.fromId===currentUser.id&&m.toId===activeP.id)||(m.fromId===activeP.id&&m.toId===currentUser.id)) : [];
+
+      box.innerHTML = `
+        <div class="px-4 py-3 bg-gradient-to-r from-sky-600 to-indigo-600 text-white flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <i class="fa-solid fa-comments"></i>
+            <span class="text-xs font-extrabold truncate">Chat Trực Tiếp Admin & Giáo Viên</span>
+          </div>
+          <button type="button" onclick="toggleFloatingChat(false)" class="w-7 h-7 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center text-xs"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="px-3 py-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex gap-1.5 overflow-x-auto">
+          ${sortedPartners.map(({p, unread}) => `
+            <button type="button" onclick="selectFloatingPartner('${p.id}')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 border ${activeP?.id===p.id ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'}">
+              <span>${escapeHtml(p.name.split(' ').slice(-2).join(' '))}</span>
+              <span class="text-[9px] opacity-75">(${p.role==='admin'?'Admin':(p.role==='teacher'?'GV':'HS')})</span>
+              ${unread ? `<span class="px-1 rounded-full bg-rose-500 text-white text-[9px]">${unread}</span>` : ''}
+            </button>
+          `).join('')}
+        </div>
+        <div id="floating-msg-scroll" class="flex-1 p-3 overflow-y-auto space-y-2 bg-slate-50/50 dark:bg-slate-900">
+          ${msgs.length ? msgs.map(m => {
+            const mine = m.fromId === currentUser.id;
+            return `<div class="flex flex-col ${mine?'items-end':'items-start'}"><div class="max-w-[82%] px-3 py-2 rounded-2xl text-xs ${mine?'bg-sky-600 text-white rounded-br-none':'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-bl-none'}"><div>${escapeHtml(m.text)}</div><div class="text-[9px] opacity-70 text-right mt-0.5">${escapeHtml(m.time)}</div></div></div>`;
+          }).join('') : '<div class="text-center text-xs text-slate-400 py-10">Hãy gửi tin nhắn để trao đổi ngay!</div>'}
+        </div>
+        ${activeP ? `
+          <form onsubmit="sendFloatingChatMsg(event, '${activeP.id}')" class="p-2.5 border-t border-slate-200 dark:border-slate-800 flex gap-2 bg-white dark:bg-slate-900">
+            <input id="floating-chat-input" required placeholder="Nhắn tới ${escapeHtml(activeP.name)}..." class="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none" />
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold"><i class="fa-solid fa-paper-plane"></i></button>
+          </form>
+        ` : ''}
+      `;
+      const sc = document.getElementById('floating-msg-scroll');
+      if (sc) sc.scrollTop = sc.scrollHeight;
     }
 
     function openZaloConversation(partnerId) {
@@ -7611,6 +8178,9 @@
                   <label class="flex items-center gap-2 font-bold cursor-pointer">
                     <input id="set-rightclick" type="checkbox" ${DB.settings.antiRightClick ? 'checked' : ''} class="accent-indigo-600" /> Chống chuột phải toàn trang
                   </label>
+                  <label class="flex items-center gap-2 font-bold text-amber-600 cursor-pointer">
+                    <input id="set-lock-home" type="checkbox" ${DB.settings.lockHomePage ? 'checked' : ''} class="accent-amber-600" /> Khóa trang chủ (Chỉ hiện giao diện ban đầu)
+                  </label>
                 </div>
                 <div class="p-4 rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 space-y-3">
                   <div class="font-extrabold text-amber-800 dark:text-amber-300"><i class="fa-solid fa-toggle-on mr-1"></i>Khóa / mở từng tính năng cho học sinh</div>
@@ -7995,6 +8565,7 @@
       e.preventDefault();
       DB.settings.maintenanceMode = document.getElementById('set-maint').checked;
       DB.settings.antiRightClick = document.getElementById('set-rightclick').checked;
+      DB.settings.lockHomePage = Boolean(document.getElementById('set-lock-home')?.checked);
       DB.settings.featureMaintenance = DB.settings.featureMaintenance || { exam: false, chat: false };
       DB.settings.featureMaintenance.exam = document.getElementById('set-maint-exam').checked;
       DB.settings.featureMaintenance.chat = document.getElementById('set-maint-chat').checked;
@@ -8038,6 +8609,277 @@
     /* =========================================================================
        17. KHỞI TẠO HỆ THỐNG KHI TẢI TRANG & GẮN HÀM TOÀN CỤC (WINDOW)
     ========================================================================= */
+    const CART_KEY = 'EDUMASTER_CART_V1';
+    let cartItems = [];
+    try { cartItems = JSON.parse(localStorage.getItem(CART_KEY) || '[]'); } catch (_) { cartItems = []; }
+
+    function saveCart() {
+      try { localStorage.setItem(CART_KEY, JSON.stringify(cartItems)); } catch (_) {}
+      updateCartBadges();
+    }
+
+    function updateCartBadges() {
+      const count = cartItems.length;
+      const b1 = document.getElementById('public-cart-badge');
+      const b2 = document.getElementById('app-cart-badge');
+      if (b1) b1.textContent = count;
+      if (b2) b2.textContent = count;
+    }
+
+    function formatVND(num) {
+      const n = Number(num || 0);
+      return n > 0 ? n.toLocaleString('vi-VN') + 'đ' : 'Miễn phí';
+    }
+
+    function addToCart(storeItemId, openAfter = false) {
+      const item = (DB.storeItems || []).find(x => x.id === storeItemId);
+      if (!item) return;
+      if (!cartItems.some(c => c.id === item.id)) {
+        cartItems.push({ id: item.id, title: item.title, price: Number(item.price || 0), type: item.type, thumbnail: item.thumbnail });
+        saveCart();
+        showToast(`Đã thêm "${item.title}" vào giỏ hàng!`, 'success');
+      } else {
+        showToast('Sản phẩm này đã có trong giỏ hàng!', 'info');
+      }
+      if (openAfter) openCartModal();
+    }
+
+    function removeFromCart(id) {
+      cartItems = cartItems.filter(c => c.id !== id);
+      saveCart();
+      openCartModal();
+    }
+
+    function openCartModal() {
+      const total = cartItems.reduce((s, c) => s + Number(c.price || 0), 0);
+      openModal(`🛒 Giỏ Hàng Của Bạn (${cartItems.length} sản phẩm)`, `
+        <div class="space-y-4 text-xs">
+          ${cartItems.length ? `
+            <div class="space-y-2.5 max-h-60 overflow-y-auto">
+              ${cartItems.map(c => `
+                <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <img src="${escapeHtml(c.thumbnail || 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=200&q=80')}" class="w-12 h-12 rounded-xl object-cover shrink-0" />
+                    <div class="min-w-0">
+                      <div class="font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(c.title)}</div>
+                      <div class="text-indigo-600 font-bold mt-0.5">${formatVND(c.price)}</div>
+                    </div>
+                  </div>
+                  <button onclick="removeFromCart('${c.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-100 text-rose-700 font-bold shrink-0">Xóa</button>
+                </div>
+              `).join('')}
+            </div>
+            <div class="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 flex items-center justify-between font-extrabold text-sm">
+              <span>Tổng thanh toán:</span>
+              <span class="text-rose-600 text-lg">${formatVND(total)}</span>
+            </div>
+            <form onsubmit="submitCartCheckout(event)" class="space-y-2.5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input id="cart-buyer-name" required value="${escapeHtml(currentUser?.name || '')}" placeholder="Họ và tên người mua *" class="px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800" />
+                <input id="cart-buyer-phone" required value="${escapeHtml(currentUser?.phone || '')}" placeholder="Số điện thoại *" class="px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800" />
+              </div>
+              <input id="cart-buyer-email" type="email" required value="${escapeHtml(currentUser?.email || '')}" placeholder="Email nhận mã kích hoạt / tài liệu *" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800" />
+              <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-extrabold text-sm shadow-lg">Xác Nhận Đặt Hàng (${formatVND(total)})</button>
+            </form>
+          ` : `
+            <div class="py-10 text-center text-slate-400 space-y-3">
+              <i class="fa-solid fa-cart-arrow-down text-4xl"></i>
+              <div class="font-bold text-slate-600 dark:text-slate-300">Giỏ hàng đang trống</div>
+              <p>Hãy chọn Khóa học, Sách hoặc Tài liệu để thêm vào giỏ hàng!</p>
+            </div>
+          `}
+        </div>
+      `, 'max-w-lg');
+    }
+
+    function submitCartCheckout(e) {
+      e.preventDefault();
+      if (!cartItems.length) return;
+      const buyerName = document.getElementById('cart-buyer-name').value.trim();
+      const buyerPhone = document.getElementById('cart-buyer-phone').value.trim();
+      const buyerEmail = document.getElementById('cart-buyer-email').value.trim();
+      const total = cartItems.reduce((s, c) => s + Number(c.price || 0), 0);
+      const newOrder = {
+        id: 'ord_' + Date.now(),
+        orderCode: 'DH-' + Math.floor(100000 + Math.random() * 900000),
+        studentId: currentUser?.id || 'guest',
+        title: cartItems.length === 1 ? cartItems[0].title : `Đơn hàng ${cartItems.length} sản phẩm (${buyerName})`,
+        itemsSummary: cartItems.map(c => c.title).join(' + ') + ` • SĐT: ${buyerPhone} • Email: ${buyerEmail}`,
+        price: formatVND(total),
+        status: 'Chờ Admin xác nhận & cấp mã',
+        activationCode: '',
+        createdAt: new Date().toISOString().slice(0, 10)
+      };
+      DB.orders.unshift(newOrder);
+      addAuditLog(buyerName, `Đặt đơn hàng từ giỏ hàng (${newOrder.orderCode})`);
+      saveDB();
+      cartItems = [];
+      saveCart();
+      closeModal();
+      showToast(`Đặt hàng thành công! Mã đơn: ${newOrder.orderCode}. Admin sẽ gửi mã kích hoạt qua email/chat cho bạn.`, 'success');
+      if (currentUser) handleRoute();
+    }
+
+    function openTrialPreviewModal(storeItemId) {
+      const item = (DB.storeItems || []).find(x => x.id === storeItemId);
+      if (!item) return;
+      const course = DB.courses.find(c => c.id === item.refId);
+      const firstLesson = course?.smallCourses?.[0]?.topics?.[0]?.lessons?.[0];
+      const firstVideo = firstLesson?.videos?.[0];
+      openModal(`Học Thử Miễn Phí: ${escapeHtml(item.title)}`, `
+        <div class="space-y-4">
+          <div class="rounded-2xl overflow-hidden bg-black border border-slate-700">
+            <div id="trial-video-wrapper" class="relative aspect-video bg-black"></div>
+            <div id="trial-video-controls"></div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <div class="font-extrabold text-slate-900 dark:text-white">${escapeHtml(firstLesson ? firstLesson.title : item.title)}</div>
+              <div class="text-slate-500 mt-0.5">${escapeHtml(item.description || '')}</div>
+            </div>
+            <button onclick="closeModal(); addToCart('${item.id}', true);" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-extrabold">Mua Ngay (${formatVND(item.price)})</button>
+          </div>
+        </div>
+      `, 'max-w-4xl');
+      const vidUrl = firstVideo?.url || 'https://www.youtube.com/embed/M7lc1UVf-VE';
+      setTimeout(() => playMediaContent(item.title, vidUrl, [], { wrapperId: 'trial-video-wrapper', controlsContainerId: 'trial-video-controls', showNoteButton: false }), 120);
+    }
+
+    function showAuthScreen(tab = 'login') {
+      document.getElementById('public-landing-view')?.classList.add('hidden');
+      document.getElementById('auth-view')?.classList.remove('hidden');
+      const backBtn = document.getElementById('auth-back-landing-btn');
+      if (backBtn) backBtn.classList.toggle('hidden', Boolean(DB.settings?.lockHomePage));
+      switchAuthTab(tab);
+    }
+
+    function showPublicLanding() {
+      if (DB.settings?.lockHomePage) {
+        showAuthScreen('login');
+        return;
+      }
+      document.getElementById('auth-view')?.classList.add('hidden');
+      const pub = document.getElementById('public-landing-view');
+      if (pub) {
+        pub.classList.remove('hidden');
+        pub.classList.add('flex');
+      }
+      renderPublicLandingContent();
+      updateCartBadges();
+    }
+
+    function renderPublicLandingContent() {
+      const host = document.getElementById('public-landing-content');
+      if (!host) return;
+      const q = (window._pubSearch || '').trim().toLowerCase();
+      const cat = window._pubCategory || 'Tất cả';
+      const items = (DB.storeItems || []).filter(it => it.onSale !== false && it.showOnHome !== false);
+      const cats = ['Tất cả', ...new Set(items.map(i => i.category || 'Khác'))];
+      const filtered = items.filter(it =>
+        (cat === 'Tất cả' || (it.category || 'Khác') === cat) &&
+        (!q || it.title.toLowerCase().includes(q) || (it.teacher || '').toLowerCase().includes(q))
+      );
+
+      host.innerHTML = `
+        <div class="space-y-14 pb-16">
+          <!-- Hero Intro -->
+          <section id="pub-about" class="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-14 px-4 sm:px-6 relative overflow-hidden">
+            <div class="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              <div class="lg:col-span-7 space-y-5 text-center lg:text-left">
+                <span class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-extrabold text-amber-300">
+                  <i class="fa-solid fa-sparkles"></i> Nền Tảng Đào Tạo & Luyện Thi Thông Minh 2026
+                </span>
+                <h1 class="text-3xl sm:text-5xl font-extrabold leading-tight">
+                  Bứt Phá Điểm Số Cùng <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-emerald-300">EduMaster Pro</span>
+                </h1>
+                <p class="text-sm sm:text-base text-indigo-100 leading-relaxed max-w-2xl">
+                  Hệ sinh thái học trực tuyến 4 cấp độ, Phòng Live đa Camera/Micro, Thi thử TNTHPT & ĐGNL chống gian lận, Kho tài liệu số chọn lọc và Chat hỗ trợ 1-1 cùng Giáo viên.
+                </p>
+                <div class="flex flex-wrap justify-center lg:justify-start gap-3 pt-2">
+                  <a href="#pub-courses" class="px-6 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-extrabold shadow-lg transition">Khám phá khóa học</a>
+                  <button onclick="showAuthScreen('register')" class="px-6 py-3.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs sm:text-sm font-bold transition">Tạo tài khoản miễn phí</button>
+                </div>
+              </div>
+              <div class="lg:col-span-5 grid grid-cols-2 gap-4">
+                <div class="p-5 rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 text-center"><div class="text-3xl font-extrabold text-amber-300">${DB.courses.length}+</div><div class="text-xs text-indigo-100 mt-1">Khóa học chuyên sâu</div></div>
+                <div class="p-5 rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 text-center"><div class="text-3xl font-extrabold text-emerald-300">${DB.exams.length}+</div><div class="text-xs text-indigo-100 mt-1">Đề thi thử chuẩn 2026</div></div>
+                <div class="p-5 rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 text-center"><div class="text-3xl font-extrabold text-sky-300">${DB.library.length}+</div><div class="text-xs text-indigo-100 mt-1">Tài liệu & Ebook</div></div>
+                <div class="p-5 rounded-3xl bg-white/10 backdrop-blur-md border border-white/15 text-center"><div class="text-3xl font-extrabold text-rose-300">98%</div><div class="text-xs text-indigo-100 mt-1">Học viên hài lòng</div></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Khóa học & Sản phẩm nổi bật (giống giao diện mẫu) -->
+          <section id="pub-courses" class="max-w-[1360px] mx-auto px-4 sm:px-6 space-y-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 class="text-2xl font-extrabold text-slate-900 dark:text-white">Khóa học nổi bật & Gian hàng</h2>
+                <p class="text-xs text-slate-500 mt-1">Chọn khóa học, sách hoặc tài liệu phù hợp với mục tiêu của bạn, bấm Học thử hoặc Thêm vào giỏ hàng.</p>
+              </div>
+              <div class="relative w-full md:w-80">
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-slate-400 text-xs"></i>
+                <input value="${escapeHtml(window._pubSearch || '')}" oninput="window._pubSearch=this.value; renderPublicLandingContent();" placeholder="Tìm khóa học, sách, giảng viên..." class="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              ${cats.map(c => `
+                <button onclick="window._pubCategory='${escapeHtml(c)}'; renderPublicLandingContent();" class="px-4 py-2 rounded-full text-xs font-bold transition ${cat === c ? 'bg-indigo-600 text-white shadow' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'}">${escapeHtml(c)}</button>
+              `).join('')}
+            </div>
+
+            <div id="pub-store" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              ${filtered.map(it => `
+                <div class="group bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm hover:shadow-2xl hover:-translate-y-1 transition-all flex flex-col justify-between">
+                  <div>
+                    <div class="relative h-48 bg-slate-800 overflow-hidden">
+                      <img src="${escapeHtml(it.thumbnail || 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=800&q=80')}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+                      <span class="absolute top-3 left-3 px-3 py-1 rounded-full bg-slate-950/75 text-white text-[11px] font-bold backdrop-blur-sm">${escapeHtml(it.category || 'Khóa học')}</span>
+                    </div>
+                    <div class="p-5 space-y-2.5">
+                      <div class="flex items-center justify-between text-xs">
+                        <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">${escapeHtml(it.level || 'Cơ bản')}</span>
+                        <span class="text-amber-500 font-extrabold">★ ${it.rating || 4.9} <span class="text-slate-400 font-normal">(${it.reviews || 1200})</span></span>
+                      </div>
+                      <h3 class="text-base font-extrabold text-slate-900 dark:text-white line-clamp-2">${escapeHtml(it.title)}</h3>
+                      <div class="text-xs text-slate-500">${escapeHtml(it.teacher || 'EduMaster')} • ${escapeHtml(it.durationText || 'Trọn bộ')}</div>
+                    </div>
+                  </div>
+                  <div class="px-5 py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div>
+                      <span class="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">${formatVND(it.price)}</span>
+                      ${Number(it.originalPrice || 0) > Number(it.price || 0) ? `<span class="text-xs text-slate-400 line-through ml-1.5">${formatVND(it.originalPrice)}</span>` : ''}
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <button onclick="openTrialPreviewModal('${it.id}')" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800">Học thử</button>
+                      <button onclick="addToCart('${it.id}', false)" class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold" title="Thêm vào giỏ hàng"><i class="fa-solid fa-cart-plus"></i></button>
+                      <button onclick="addToCart('${it.id}', true)" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">Mua ngay</button>
+                    </div>
+                  </div>
+                </div>
+              `).join('') || '<div class="col-span-full text-center py-10 text-xs text-slate-400">Không tìm thấy sản phẩm phù hợp.</div>'}
+            </div>
+          </section>
+
+          <!-- Tính năng trên web -->
+          <section id="pub-features" class="max-w-[1360px] mx-auto px-4 sm:px-6 space-y-6">
+            <div class="text-center max-w-2xl mx-auto">
+              <h2 class="text-2xl font-extrabold text-slate-900 dark:text-white">Tính Năng Vượt Trội Trên EduMaster Pro</h2>
+              <p class="text-xs text-slate-500 mt-1">Thiết kế chuyên biệt cho học sinh luyện thi 2026</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
+              <div class="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"><div class="w-11 h-11 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-lg"><i class="fa-solid fa-layer-group"></i></div><h3 class="text-sm font-extrabold">Khóa học 4 cấp & Video thông minh</h3><p class="text-slate-500">Tự động lưu % tiến độ xem video, ghi chú theo mốc thời gian, hỏi đáp ngay dưới mỗi bài học.</p></div>
+              <div class="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"><div class="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg"><i class="fa-solid fa-video"></i></div><h3 class="text-sm font-extrabold">Phòng Live đa Camera & Bình chọn</h3><p class="text-slate-500">Hỗ trợ nhiều loại link phát Live, bật Cam/Mic, Giơ tay phát biểu, Thả cảm xúc và Bình chọn nhanh.</p></div>
+              <div class="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"><div class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-lg"><i class="fa-solid fa-shield-halved"></i></div><h3 class="text-sm font-extrabold">Thi thử chuẩn TN THPT & VACT</h3><p class="text-slate-500">Chống chuyển tab, chấm điểm tự động từng phần, mở khóa Video chữa & Đáp án ngay sau khi nộp bài.</p></div>
+              <div class="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"><div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-lg"><i class="fa-solid fa-folder-open"></i></div><h3 class="text-sm font-extrabold">Thư viện 3 cấp & Thư viện của tôi</h3><p class="text-slate-500">Phân loại theo Khóa học & Môn học, lưu nhanh tài liệu quan trọng để ôn tập mọi lúc.</p></div>
+              <div class="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"><div class="w-11 h-11 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center text-lg"><i class="fa-solid fa-comments"></i></div><h3 class="text-sm font-extrabold">Chat Zalo PC 1-1 & Nhóm lớp</h3><p class="text-slate-500">Trao đổi trực tiếp với Admin & Giáo viên qua bong bóng chat góc màn hình hoặc nhóm chat lớp.</p></div>
+              <div class="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"><div class="w-11 h-11 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center text-lg"><i class="fa-solid fa-fire"></i></div><h3 class="text-sm font-extrabold">Study Streak & Biểu đồ lực học</h3><p class="text-slate-500">Duy trì chuỗi ngày học liên tiếp, hoàn thành nhiệm vụ ngày và theo dõi điểm số qua 4 biểu đồ trực quan.</p></div>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
     function escapeHtml(str) {
       if (!str) return '';
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -8069,6 +8911,10 @@
       deleteScheduleEvent,
       openEmbeddedViewer,
       extractYouTubeId, playMediaContent, onPlayerStateChange, customPlayPause, customSeek, customSeekToPercent, customVolume, customSpeed, customQuality, customToggleFullscreen,
+      canUserAccessChatGroup, openZaloGroup, sendGroupMessage, openCreateChatGroupModal, saveNewChatGroup, deleteChatGroup,
+      toggleFloatingChat, selectFloatingPartner, sendFloatingChatMsg, renderFloatingChatWidget,
+      addToCart, removeFromCart, openCartModal, submitCartCheckout, openTrialPreviewModal, showAuthScreen, showPublicLanding, renderPublicLandingContent,
+      openManageStoreItemModal, saveStoreItem, deleteStoreItem, formatLiveMultiUrl, renderLiveMediaEmbed, adminEditLiveUrl, formatVND,
       openZaloConversation, attachCurrentVideoTimestampToQA, addLessonComment, deleteLessonComment,
       toggleRaiseHand, adminLowerHand, sendLiveReaction, openLivePollModal, createLivePoll, voteLivePoll, closeLivePoll,
       clearAllExamSubmissions, openAdminCreateTeacherModal, saveAdminCreatedTeacher, toggleTeacherPermission,
@@ -8194,13 +9040,19 @@
       await initFirebaseSync();
       await completeEmailLinkSignIn();
       const savedUid = sessionStorage.getItem('EDUMASTER_CURRENT_UID');
+      let loggedIn = false;
       if (savedUid) {
         const user = DB.users.find(u => u.id === savedUid);
         if (user && user.status === 'active') {
+          loggedIn = true;
           loginSuccess(user);
         } else if (user) {
           sessionStorage.removeItem('EDUMASTER_CURRENT_UID');
         }
+      }
+      if (!loggedIn) {
+        if (DB.settings?.lockHomePage) showAuthScreen('login');
+        else showPublicLanding();
       }
     });
   </script>
