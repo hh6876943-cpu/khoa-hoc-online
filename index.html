@@ -336,6 +336,38 @@
     .soft-card {
       transition: transform 0.22s ease, box-shadow 0.22s ease;
     }
+
+    @media (min-width: 1024px) {
+      .lesson-doc-split-active {
+        display: grid !important;
+        grid-template-columns: 60% minmax(0, 40%) !important;
+        gap: 1.5rem !important;
+        align-items: start !important;
+      }
+      .lesson-doc-split-active > :nth-child(1) {
+        grid-column: 1 !important;
+        grid-row: 1 !important;
+        min-width: 0;
+      }
+      .lesson-doc-split-active > #video-doc-side-pane {
+        grid-column: 2 !important;
+        grid-row: 1 !important;
+        position: sticky;
+        top: 5.25rem;
+        min-width: 0;
+      }
+      .lesson-doc-split-active > :nth-child(2) {
+        grid-column: 1 / -1 !important;
+        grid-row: 2 !important;
+        display: grid !important;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)) !important;
+        gap: 1.25rem !important;
+        align-items: start !important;
+      }
+      .lesson-doc-split-active > :nth-child(2) > * {
+        margin-top: 0 !important;
+      }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -3855,7 +3887,7 @@
         <div id="${ytDivId}" class="w-full h-full"></div>
         <div class="video-guard-overlay" onclick="customPlayPause()"></div>
         <div class="watermark-overlay"><span>${escapeHtml(watermarkText)}</span></div>
-        ${savedProg && savedProg.currentTime > 10 && savedProg.percent < 95 ? `
+        ${savedProg && savedProg.currentTime > 5 && savedProg.percent < 95 ? `
           <div id="resume-video-pill" class="absolute top-3 left-3 z-40 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-600/95 text-white text-xs font-bold shadow-lg">
             <span>Đã xem ${savedProg.percent}% (${formatSeconds(savedProg.currentTime)})</span>
             <button type="button" onclick="jumpToVideoSecond(${savedProg.currentTime}); this.parentElement.remove();" class="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-extrabold">Xem tiếp</button>
@@ -3920,19 +3952,7 @@
               onReady: (ev) => {
                 videoHasResumedOnce = false;
                 try { ev.target.setVolume(100); } catch (_) {}
-                if (savedProg && savedProg.currentTime > 5 && savedProg.percent < 95 && !videoHasResumedOnce) {
-                  videoHasResumedOnce = true;
-                  const targetSec = Math.max(0, Math.floor(savedProg.currentTime));
-                  setTimeout(() => {
-                    try {
-                      if (ytPlayerInstance === ev.target && typeof ev.target.seekTo === 'function') {
-                        ev.target.seekTo(targetSec, true);
-                        showToast(`Xem tiếp mượt tại ${formatSeconds(targetSec)} (${savedProg.percent}%)`, 'info');
-                        document.getElementById('resume-video-pill')?.remove();
-                      }
-                    } catch (_) {}
-                  }, 320);
-                }
+                // Không tự động tua khi mở bài — chỉ chuyển hướng đến mốc cũ khi học sinh bấm nút "Xem tiếp"
                 startProgressLoop();
                 bindAutoHideVideoControls(wrapperId);
                 ensureVideoShortcutLegend();
@@ -5250,10 +5270,22 @@
        10. MỤC THƯ VIỆN (#/library)
     ========================================================================= */
     function canSeeLibraryDoc(user, doc) {
-      if (!doc) return false;
-      if (user?.role === 'admin') return true;
-      if (!doc.requiresCode) return true;
-      return Array.isArray(user?.unlockedLibraryIds) && user.unlockedLibraryIds.includes(doc.id);
+      if (!doc || !user) return false;
+      if (user.role === 'admin') return true;
+      if (Array.isArray(user.unlockedLibraryIds) && user.unlockedLibraryIds.includes(doc.id)) return true;
+      const mode = doc.visibility || (doc.requiresCode ? 'course' : (doc.openToAll ? 'all' : (doc.courseId && doc.courseId !== 'general' ? 'course' : 'none')));
+      if (mode === 'all') return true;
+      if (mode === 'course') {
+        const userCourses = user.allowedCourses || [];
+        const allowed = Array.isArray(doc.allowedCourseIds) && doc.allowedCourseIds.length
+          ? doc.allowedCourseIds
+          : (doc.courseId && doc.courseId !== 'general' ? [doc.courseId] : []);
+        return allowed.some(cid => userCourses.includes(cid));
+      }
+      if (mode === 'selected') {
+        return Array.isArray(doc.allowedUserIds) && doc.allowedUserIds.includes(user.id);
+      }
+      return false;
     }
 
     function toggleSaveToMyLibrary(docId) {
@@ -5543,8 +5575,22 @@
             <label class="block font-bold text-slate-500 uppercase mb-1">Đường dẫn Link tài liệu</label>
             <input id="lib-url" required placeholder="https://docs.google.com/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
           </div>
+          <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 space-y-2">
+            <label class="block font-bold text-slate-500 uppercase">Phân quyền xem tài liệu:</label>
+            <div class="flex flex-wrap gap-3 text-[11px] font-bold">
+              <label class="flex items-center gap-1.5 cursor-pointer"><input type="radio" name="lib_vis" value="course" checked onchange="document.getElementById('lib-vis-users').classList.toggle('hidden', this.value!=='selected');document.getElementById('lib-vis-courses').classList.toggle('hidden', this.value!=='course')" /> Theo khóa học</label>
+              <label class="flex items-center gap-1.5 cursor-pointer"><input type="radio" name="lib_vis" value="selected" onchange="document.getElementById('lib-vis-users').classList.toggle('hidden', this.value!=='selected');document.getElementById('lib-vis-courses').classList.toggle('hidden', this.value!=='course')" /> Cấp riêng học sinh</label>
+              <label class="flex items-center gap-1.5 cursor-pointer"><input type="radio" name="lib_vis" value="all" onchange="document.getElementById('lib-vis-users').classList.toggle('hidden', this.value!=='selected');document.getElementById('lib-vis-courses').classList.toggle('hidden', this.value!=='course')" /> Tất cả học sinh</label>
+            </div>
+            <div id="lib-vis-courses" class="grid grid-cols-1 gap-1 max-h-28 overflow-y-auto pt-1">
+              ${DB.courses.map(c => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="lib_allowed_course" value="${c.id}" ${c.id === defaultCourseId ? 'checked' : ''} class="accent-indigo-600" /><span class="truncate">${escapeHtml(c.title)}</span></label>`).join('')}
+            </div>
+            <div id="lib-vis-users" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-1 max-h-28 overflow-y-auto pt-1">
+              ${DB.users.filter(u => u.role === 'student').map(s => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="lib_allowed_user" value="${s.id}" class="accent-emerald-600" /><span class="truncate">${escapeHtml(s.name)}</span></label>`).join('')}
+            </div>
+          </div>
           <label class="flex items-center gap-2 font-bold text-amber-600 cursor-pointer">
-            <input id="lib-req-code" type="checkbox" class="accent-amber-600" /> Yêu cầu nhập mã kích hoạt (Ẩn hoàn toàn với học sinh chưa kích hoạt)
+            <input id="lib-req-code" type="checkbox" checked class="accent-amber-600" /> Ẩn hoàn toàn với tài khoản chưa được phân quyền
           </label>
           <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm">Đăng Lên Thư Viện</button>
         </form>
@@ -5565,7 +5611,11 @@
         url,
         downloadUrl: url,
         updatedAt: new Date().toISOString().slice(0, 10),
-        requiresCode: document.getElementById('lib-req-code').checked
+        requiresCode: document.getElementById('lib-req-code').checked,
+        visibility: document.querySelector('input[name="lib_vis"]:checked')?.value || 'course',
+        openToAll: (document.querySelector('input[name="lib_vis"]:checked')?.value) === 'all',
+        allowedCourseIds: Array.from(document.querySelectorAll('input[name="lib_allowed_course"]:checked')).map(el => el.value),
+        allowedUserIds: Array.from(document.querySelectorAll('input[name="lib_allowed_user"]:checked')).map(el => el.value)
       });
       saveDB();
       closeModal();
@@ -5589,16 +5639,20 @@
            - Nhiều học sinh có thể mở đồng thời Cam và Mic, có biểu tượng cam, mic đang bật hoặc đang tắt
     ========================================================================= */
     function isStudentAuthorizedForLive(user, room) {
+      if (!user || !room) return false;
       if (user.role === 'admin') return true;
       const unlockedList = user.unlockedLiveIds || [];
       if (unlockedList.includes(room.id)) return true;
-      const mode = room.visibility || ((room.allowedStudentIds && room.allowedStudentIds.length) ? 'selected' : 'all');
+      const mode = room.visibility || ((room.allowedStudentIds && room.allowedStudentIds.length) ? 'selected' : ((room.allowedCourseIds && room.allowedCourseIds.length) ? 'course' : 'none'));
       if (mode === 'all') return true;
       if (mode === 'course') {
         const userCourses = user.allowedCourses || [];
         return (room.allowedCourseIds || []).some(cid => userCourses.includes(cid));
       }
-      return (room.allowedStudentIds || []).includes(user.id);
+      if (mode === 'selected') {
+        return (room.allowedStudentIds || []).includes(user.id);
+      }
+      return false;
     }
 
     function getLiveStatusMeta(status) {
@@ -5700,8 +5754,11 @@
                 Hiện chưa có phòng Live nào được tạo.
               </div>
             ` : `
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                ${DB.liveRooms.map(r => {
+              ${(() => {
+                const visibleRooms = isAdmin ? DB.liveRooms : DB.liveRooms.filter(r => isStudentAuthorizedForLive(user, r));
+                if (!visibleRooms.length) return `<div class="bg-white dark:bg-slate-900 p-10 rounded-3xl text-center border border-slate-200 dark:border-slate-800 space-y-2"><div class="text-3xl text-amber-500"><i class="fa-solid fa-lock"></i></div><div class="text-base font-extrabold">Bạn chưa được cấp quyền xem phòng Live nào</div><p class="text-xs text-slate-500">Vui lòng chờ Admin phân quyền theo khóa học, cấp riêng hoặc mở cho tất cả học sinh.</p></div>`;
+                return `<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                ${visibleRooms.map(r => {
                   const meta = getLiveStatusMeta(r.status);
                   const authorized = isStudentAuthorizedForLive(user, r);
                   const canEnter = isAdmin || (authorized && r.status !== 'ended');
@@ -5777,7 +5834,8 @@
                     </div>
                   `;
                 }).join('')}
-              </div>
+              </div>`;
+              })()}
             `}
           </div>
         `;
@@ -6639,20 +6697,24 @@
             <input id="live-new-url" required placeholder="https://www.youtube.com/embed/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
           </div>
           <div>
+            <label class="block font-bold text-slate-500 uppercase mb-1">Link ảnh bìa phòng Live (tùy chọn)</label>
+            <input id="live-new-thumb" type="url" placeholder="https://.../anh-bia-live.jpg" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+          </div>
+          <div>
             <label class="block font-bold text-slate-500 uppercase mb-1">Tài liệu đính kèm buổi Live (tùy chọn)</label>
             <input id="live-new-doc" placeholder="https://docs.google.com/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
           </div>
           <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 space-y-2">
             <label class="block font-bold text-slate-500 uppercase">Phân quyền xem phòng Live:</label>
             <div class="flex flex-wrap gap-3">
-              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="all" checked onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Tất cả học sinh</label>
-              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="selected" onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Kích chọn học sinh</label>
-              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="course" onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Theo Khóa học lớn</label>
+              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="course" checked onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Theo Khóa học lớn</label>
+              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="selected" onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Cấp riêng học sinh</label>
+              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="all" onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Tất cả học sinh</label>
             </div>
             <div id="new-live-st-box" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-28 overflow-y-auto pt-1">
               ${students.map(s => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="new_live_st" value="${s.id}" class="accent-indigo-600" /><span class="truncate">${escapeHtml(s.name)}</span></label>`).join('')}
             </div>
-            <div id="new-live-c-box" class="hidden grid grid-cols-1 gap-1.5 max-h-28 overflow-y-auto pt-1">
+            <div id="new-live-c-box" class="grid grid-cols-1 gap-1.5 max-h-28 overflow-y-auto pt-1">
               ${DB.courses.map(c => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="new_live_course" value="${c.id}" class="accent-emerald-600" /><span class="truncate">${escapeHtml(c.title)}</span></label>`).join('')}
             </div>
           </div>
@@ -6673,7 +6735,7 @@
         host: currentUser.name,
         subject: 'Lớp Học Trực Tuyến',
         scheduleTime: document.getElementById('live-new-time').value.trim(),
-        thumbnail: 'https://images.unsplash.com/photo-1588702547919-26089e690ecc?auto=format&fit=crop&w=800&q=80',
+        thumbnail: document.getElementById('live-new-thumb')?.value.trim() || 'https://images.unsplash.com/photo-1588702547919-26089e690ecc?auto=format&fit=crop&w=800&q=80',
         platform: document.getElementById('live-new-plat').value,
         embedUrl: document.getElementById('live-new-url').value.trim(),
         quality: '1080p',
@@ -10104,6 +10166,10 @@
                     ${checkoutState.paymentMethod === 'card' ? `<div class="grid grid-cols-2 gap-2 mt-3"><input placeholder="Số thẻ" class="col-span-2 px-3 py-2 rounded-lg border text-xs bg-white dark:bg-slate-800" /><input placeholder="MM/YY" class="px-3 py-2 rounded-lg border text-xs bg-white dark:bg-slate-800" /><input placeholder="CVV" class="px-3 py-2 rounded-lg border text-xs bg-white dark:bg-slate-800" /></div>` : ''}
                   </div>
                 </label>
+                <label class="flex items-start gap-3 p-4 rounded-2xl border-2 cursor-pointer ${checkoutState.paymentMethod === 'cash' ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-700'}">
+                  <input type="radio" name="pay_m" ${checkoutState.paymentMethod === 'cash' ? 'checked' : ''} onchange="checkoutState.paymentMethod='cash'; renderCheckoutPage(document.getElementById('main-content'))" class="mt-1" />
+                  <div class="flex-1 text-xs sm:text-sm"><b><i class="fa-solid fa-money-bill-wave text-emerald-600 mr-1.5"></i>Tiền mặt (Thanh toán trực tiếp / COD)</b><div class="text-xs text-slate-500">Thanh toán tiền mặt khi nhận sách hoặc nộp trực tiếp cho Admin. Đơn sẽ hoàn tất sau khi Admin kiểm tra & xác nhận.</div></div>
+                </label>
               </div>
               <div class="flex justify-between">
                 <button onclick="setCheckoutStep(${hasBook ? 2 : 1})" class="px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Quay lại</button>
@@ -10182,18 +10248,58 @@
     function confirmBuyerPaid(orderId) {
       const o = (DB.orders || []).find(x => x.id === orderId);
       if (!o) return;
+      const now = new Date().toLocaleString('vi-VN');
       o.buyerMarkedPaid = true;
-      o.paidAt = new Date().toLocaleString('vi-VN');
-      o.updatedAt = o.paidAt;
-      o.status = 'CONFIRMED';
-      const u = DB.users.find(x => x.id === o.studentId);
-      if (u && Array.isArray(o.courseIds)) {
-        o.courseIds.forEach(cid => { if (cid && !u.allowedCourses.includes(cid)) u.allowedCourses.push(cid); });
-      }
+      o.paymentStatus = 'WAITING_ADMIN_VERIFY';
+      o.buyerPaidAt = now;
+      o.updatedAt = now;
+      o.status = 'PENDING';
+      if (!Array.isArray(o.trackingEvents)) o.trackingEvents = [];
+      o.trackingEvents.push({ icon: 'fa-hourglass-half', title: 'Học sinh đã xác nhận thanh toán', time: now, desc: 'Đang chờ Admin kiểm tra và xác nhận thanh toán để hoàn tất đặt hàng.' });
+      addAuditLog(currentUser?.name || o.studentName, `Gửi xác nhận thanh toán đơn ${o.code || o.id} (Chờ Admin duyệt)`);
       saveDB();
-      showToast('Đã ghi nhận thanh toán thành công!', 'success');
+      showToast('Đã gửi xác nhận thanh toán! Vui lòng chờ Admin kiểm tra & xác nhận để hoàn tất đặt hàng.', 'info');
       if (checkoutState.lastOrder?.id === orderId) checkoutState.lastOrder = o;
       openOrderDetailView(orderId);
+    }
+
+    function adminConfirmPaymentSuccess(orderId) {
+      if (currentUser?.role !== 'admin') return;
+      const o = (DB.orders || []).find(x => x.id === orderId);
+      if (!o) return;
+      const now = new Date().toLocaleString('vi-VN');
+      o.paymentStatus = 'PAID';
+      o.paidAt = now;
+      o.updatedAt = now;
+      o.status = 'CONFIRMED';
+      if (!Array.isArray(o.trackingEvents)) o.trackingEvents = [];
+      o.trackingEvents.push({ icon: 'fa-circle-check', title: 'Admin đã xác nhận thanh toán', time: now, desc: 'Đặt hàng thành công! Quyền khóa học (nếu có) đã được mở tự động.' });
+      const u = (DB.users || []).find(x => x.id === o.studentId);
+      if (u && Array.isArray(o.courseIds)) {
+        if (!Array.isArray(u.allowedCourses)) u.allowedCourses = [];
+        o.courseIds.forEach(cid => { if (cid && !u.allowedCourses.includes(cid)) u.allowedCourses.push(cid); });
+      }
+      if (!Array.isArray(DB.notifications)) DB.notifications = [];
+      DB.notifications.unshift({ id: 'notif_' + Date.now(), title: `Đơn hàng ${o.code || o.id} đã đặt hàng thành công`, message: 'Admin đã kiểm tra và xác nhận thanh toán của bạn.', targetUserId: o.studentId, createdAt: now });
+      addAuditLog(currentUser.name, `Xác nhận thanh toán thành công đơn ${o.code || o.id}`);
+      saveDB();
+      showToast(`Đã xác nhận thanh toán & hoàn tất đặt hàng đơn ${o.code || o.id}!`, 'success');
+      renderAdminCommandCenter(document.getElementById('admin-cmd-body'));
+    }
+
+    function adminRejectPayment(orderId) {
+      if (currentUser?.role !== 'admin') return;
+      const o = (DB.orders || []).find(x => x.id === orderId);
+      if (!o) return;
+      const now = new Date().toLocaleString('vi-VN');
+      o.buyerMarkedPaid = false;
+      o.paymentStatus = 'UNPAID';
+      o.updatedAt = now;
+      if (!Array.isArray(o.trackingEvents)) o.trackingEvents = [];
+      o.trackingEvents.push({ icon: 'fa-circle-xmark', title: 'Admin chưa nhận được thanh toán', time: now, desc: 'Vui lòng kiểm tra lại giao dịch và gửi xác nhận lại.' });
+      saveDB();
+      showToast('Đã từ chối xác nhận thanh toán. Đơn vẫn ở trạng thái chờ thanh toán.', 'warning');
+      renderAdminCommandCenter(document.getElementById('admin-cmd-body'));
     }
 
     // ---------- H. "ĐƠN HÀNG CỦA TÔI" & CHI TIẾT ĐƠN HÀNG (MATCHES BOTH SCREENSHOTS!) ----------
@@ -10285,14 +10391,23 @@
                   <div class="text-xs font-extrabold uppercase text-blue-700 dark:text-blue-300"><i class="fa-solid fa-qrcode mr-1.5"></i>Thanh toán đơn hàng</div>
                   <button onclick="copyToClipboard('${escapeHtml(o.code || o.id)}')" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-200 text-blue-700 text-[11px] font-bold"><i class="fa-solid fa-copy mr-1"></i>Copy mã ${escapeHtml(o.code || o.id)}</button>
                 </div>
-                <div class="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                  Ngân hàng: <b>${escapeHtml(bank.bankName || 'Vietcombank')}</b> · STK: <b class="font-mono">${escapeHtml(bank.accountNumber || '0123456789')}</b> · Chủ TK: <b>${escapeHtml(bank.accountName || 'EDUMASTER PRO')}</b><br/>
-                  Nội dung chuyển khoản bắt buộc: <b class="font-mono text-rose-600">${escapeHtml(o.code || o.id)}</b>
-                </div>
-                ${qr ? `<div class="text-center"><img src="${escapeHtml(qr)}" class="w-52 h-52 mx-auto rounded-2xl border bg-white p-2 object-contain shadow-sm" /></div>` : ''}
-                <button onclick="confirmBuyerPaid('${o.id}')" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-sm">
-                  <i class="fa-solid fa-check mr-1.5"></i>Tôi đã chuyển khoản xong
-                </button>
+                ${o.paymentMethod === 'cash' ? `
+                  <div class="text-xs text-emerald-800 dark:text-emerald-200 leading-relaxed font-semibold">
+                    <i class="fa-solid fa-money-bill-wave mr-1.5"></i>Phương thức: <b>Tiền mặt (Thanh toán trực tiếp / COD)</b>.<br/>
+                    Vui lòng chuẩn bị số tiền <b>${formatVND(o.amount || 0)}</b>. Sau khi bạn bấm xác nhận bên dưới, Admin sẽ kiểm tra và xác nhận để hoàn tất đặt hàng.
+                  </div>
+                ` : `
+                  <div class="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                    Ngân hàng: <b>${escapeHtml(bank.bankName || 'Vietcombank')}</b> · STK: <b class="font-mono">${escapeHtml(bank.accountNumber || '0123456789')}</b> · Chủ TK: <b>${escapeHtml(bank.accountName || 'EDUMASTER PRO')}</b><br/>
+                    Nội dung chuyển khoản bắt buộc: <b class="font-mono text-rose-600">${escapeHtml(o.code || o.id)}</b>
+                  </div>
+                  ${qr ? `<div class="text-center"><img src="${escapeHtml(qr)}" class="w-52 h-52 mx-auto rounded-2xl border bg-white p-2 object-contain shadow-sm" /></div>` : ''}
+                `}
+                ${o.paymentStatus === 'WAITING_ADMIN_VERIFY'
+                  ? `<div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-xs font-bold text-center"><i class="fa-solid fa-hourglass-half mr-1.5"></i>Bạn đã xác nhận thanh toán (${escapeHtml(o.buyerPaidAt || '')}) — Đang chờ Admin kiểm tra & xác nhận để đặt hàng thành công!</div>`
+                  : `<button onclick="confirmBuyerPaid('${o.id}')" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-sm">
+                      <i class="fa-solid fa-check mr-1.5"></i>${o.paymentMethod === 'cash' ? 'Xác nhận thanh toán tiền mặt' : 'Tôi đã chuyển khoản xong'}
+                    </button>`}
               </div>` : ''}
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -10459,7 +10574,9 @@
     renderForumPage = function(container, routeParts = []) {
       const targetPostId = routeParts?.[0];
       if (!container || !currentUser) return;
+      const userCourseIds = currentUser.role === 'admin' ? (DB.courses || []).map(c => c.id) : ((DB.users.find(u => u.id === currentUser.id)?.allowedCourses) || currentUser.allowedCourses || []);
       const posts = (DB.forumPosts || []).filter(p => {
+        if (currentUser.role !== 'admin' && p.courseId && p.courseId !== 'public' && !userCourseIds.includes(p.courseId)) return false;
         if (targetPostId && p.id !== targetPostId) return false;
         if (forumActiveFilter === 'mine' && p.authorId !== currentUser.id) return false;
         if (forumActiveFilter === 'image' && !p.imageUrl) return false;
@@ -10507,7 +10624,7 @@
             <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 soft-card">
               <div class="text-xs font-extrabold uppercase text-slate-400 mb-2">Nhóm học tập</div>
               <div class="space-y-1.5">
-                ${(DB.courses || []).slice(0, 5).map(c => `<div onclick="forumSearchQuery='${escapeHtml((c.title || '').replace(/'/g, ''))}'; renderForumPage(document.getElementById('main-content'));" class="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer text-xs font-bold"><span class="w-7 h-7 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-users"></i></span><span class="truncate">${escapeHtml(c.title)}</span></div>`).join('')}
+                ${(currentUser.role === 'admin' ? (DB.courses || []) : (DB.courses || []).filter(c => userCourseIds.includes(c.id))).slice(0, 8).map(c => `<div onclick="forumSearchQuery='${escapeHtml((c.title || '').replace(/'/g, ''))}'; renderForumPage(document.getElementById('main-content'));" class="flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer text-xs font-bold"><span class="w-7 h-7 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-users"></i></span><span class="truncate">${escapeHtml(c.title)}</span></div>`).join('') || '<div class="text-[11px] text-slate-400 px-2">Chưa có nhóm học tập được phân quyền.</div>'}
               </div>
             </div>
           </aside>
@@ -10734,9 +10851,17 @@
 
     // Forum Posts & Comments: Create / Edit / Delete
     function openCreateForumPostV2Modal() {
+      const me = DB.users.find(u => u.id === currentUser?.id) || currentUser;
+      const allowedCourses = me?.role === 'admin' ? (DB.courses || []) : (DB.courses || []).filter(c => (me?.allowedCourses || []).includes(c.id));
       openModal('Đăng bài viết lên Diễn đàn', `
         <form onsubmit="saveForumPostV2(event)" class="space-y-3.5">
-          <input id="fp-v2-group" type="text" placeholder="Nhóm / Khóa học (VD: VACT KHÓA 1 - TRAO ĐỔI HỌC TẬP)" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800 text-sm" />
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Phạm vi hiển thị bài viết</label>
+            <select id="fp-v2-scope" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800 text-sm font-semibold">
+              <option value="public">🌐 Công khai (Tất cả mọi người)</option>
+              ${allowedCourses.map(c => `<option value="${c.id}">👥 Nhóm học tập: ${escapeHtml(c.title)}</option>`).join('')}
+            </select>
+          </div>
           <textarea id="fp-v2-content" rows="4" required placeholder="Nội dung bài viết..." class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800 text-sm"></textarea>
           <input id="fp-v2-img" type="url" placeholder="Link hình ảnh (tùy chọn)" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800 text-sm" />
           <input id="fp-v2-vid" type="url" placeholder="Link video MP4 (tùy chọn)" class="w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-800 text-sm" />
@@ -10749,7 +10874,10 @@
       if (!currentUser) return;
       const content = document.getElementById('fp-v2-content').value.trim();
       if (!checkContentSecurity(content, 'forum_post')) return;
-      DB.forumPosts.unshift({ id: 'post_' + Date.now(), authorId: currentUser.id, authorName: currentUser.name, groupName: document.getElementById('fp-v2-group').value.trim() || 'CỘNG ĐỒNG HỌC TẬP EDUMASTER', content, imageUrl: document.getElementById('fp-v2-img').value.trim(), videoUrl: document.getElementById('fp-v2-vid').value.trim(), likes: [], hearts: [], comments: [], createdAt: new Date().toLocaleString('vi-VN') });
+      const scope = document.getElementById('fp-v2-scope')?.value || 'public';
+      const courseObj = scope !== 'public' ? (DB.courses || []).find(c => c.id === scope) : null;
+      const groupName = courseObj ? courseObj.title : 'CỘNG ĐỒNG HỌC TẬP EDUMASTER';
+      DB.forumPosts.unshift({ id: 'post_' + Date.now(), authorId: currentUser.id, authorName: currentUser.name, courseId: scope === 'public' ? 'public' : scope, groupName, content, imageUrl: document.getElementById('fp-v2-img').value.trim(), videoUrl: document.getElementById('fp-v2-vid').value.trim(), likes: [], hearts: [], comments: [], createdAt: new Date().toLocaleString('vi-VN') });
       saveDB(); closeModal(); showToast('Đã đăng bài viết!', 'success'); renderForumPage(document.getElementById('main-content'));
     }
     function openEditForumPostV2Modal(postId) {
@@ -11013,6 +11141,14 @@
                       <input id="te-desc-${o.id}" required placeholder="Mô tả chi tiết..." class="sm:col-span-6 px-3 py-1.5 rounded-xl border text-xs bg-white dark:bg-slate-800" />
                       <button type="submit" class="sm:col-span-2 py-1.5 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold">+ Thêm mốc</button>
                     </form>
+                    ${(o.paymentStatus === 'WAITING_ADMIN_VERIFY' || (o.buyerMarkedPaid && o.paymentStatus !== 'PAID' && meta.code === 'PENDING')) ? `
+                      <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span class="text-emerald-800 dark:text-emerald-200 font-bold"><i class="fa-solid fa-shield-check mr-1"></i>Học sinh đã xác nhận thanh toán (${o.paymentMethod === 'cash' ? 'Tiền mặt' : 'CK/Ví'}) — Chờ Admin duyệt để hoàn tất đặt hàng!</span>
+                        <div class="flex gap-1.5">
+                          <button onclick="adminConfirmPaymentSuccess('${o.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">✓ Xác nhận thanh toán</button>
+                          <button onclick="adminRejectPayment('${o.id}')" class="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold">Chưa nhận được</button>
+                        </div>
+                      </div>` : (o.paymentStatus === 'PAID' ? `<div class="text-[11px] font-bold text-emerald-600"><i class="fa-solid fa-circle-check mr-1"></i>Đã xác nhận thanh toán lúc ${escapeHtml(o.paidAt || '')}</div>` : '')}
                     ${o.cancelRequest?.status === 'pending' ? `
                       <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span><b>Yêu cầu huỷ:</b> ${escapeHtml(o.cancelRequest.reason)}</span>
@@ -11264,39 +11400,30 @@
       }
       const grid = document.getElementById('protected-video-wrapper')?.closest('.grid');
       if (!grid) { openEmbeddedViewer(title, url); return; }
-      let splitHost = document.getElementById('video-doc-split-host');
-      const videoCard = document.getElementById('protected-video-wrapper')?.closest('.bg-slate-900');
-      if (!splitHost && videoCard) {
-        splitHost = document.createElement('div');
-        splitHost.id = 'video-doc-split-host';
-        splitHost.className = 'video-doc-split';
-        videoCard.parentNode.insertBefore(splitHost, videoCard);
-        splitHost.appendChild(videoCard);
-      }
+      // KHÔNG di chuyển phần tử video trong DOM -> video giữ nguyên trạng thái & tiếp tục phát bình thường, KHÔNG bị reset!
+      grid.classList.add('lesson-doc-split-active');
       let docPane = document.getElementById('video-doc-side-pane');
       if (!docPane) {
         docPane = document.createElement('div');
         docPane.id = 'video-doc-side-pane';
-        docPane.className = 'bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-lg flex flex-col';
-        splitHost.appendChild(docPane);
+        docPane.className = 'bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xl flex flex-col';
+        grid.appendChild(docPane);
       }
       docPane.innerHTML = `
-        <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+        <div class="px-4 py-3 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
           <span class="text-xs font-extrabold truncate"><i class="fa-solid fa-file-lines text-blue-600 mr-1.5"></i>${escapeHtml(title)}</span>
           <div class="flex items-center gap-1 shrink-0">
-            <button onclick="openEmbeddedViewer('${escapeHtml(title)}','${escapeHtml(url)}')" title="Mở ra giữa" class="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-[10px] font-bold">Ở giữa</button>
-            <button onclick="closeLessonDocSplit()" title="Đóng" class="w-6 h-6 rounded-lg bg-rose-100 text-rose-600 text-[10px] font-bold">✕</button>
+            <button type="button" onclick="openEmbeddedViewer('${escapeHtml(title)}','${escapeHtml(url)}')" title="Mở ra giữa" class="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-[10px] font-bold transition">Ở giữa</button>
+            <button type="button" onclick="closeLessonDocSplit()" title="Đóng tài liệu" class="w-6 h-6 rounded-lg bg-rose-100 hover:bg-rose-600 text-rose-600 hover:text-white text-[10px] font-bold transition">✕</button>
           </div>
         </div>
-        <iframe src="${escapeHtml(embed)}" class="w-full h-[500px] border-0 bg-white"></iframe>`;
+        <iframe src="${escapeHtml(embed)}" class="w-full h-[70vh] min-h-[480px] border-0 bg-white"></iframe>`;
     }
     function closeLessonDocSplit() {
-      const splitHost = document.getElementById('video-doc-split-host');
-      const videoCard = document.getElementById('protected-video-wrapper')?.closest('.bg-slate-900');
-      if (splitHost && videoCard) {
-        splitHost.parentNode.insertBefore(videoCard, splitHost);
-        splitHost.remove();
-      }
+      const docPane = document.getElementById('video-doc-side-pane');
+      const grid = docPane?.parentElement || document.getElementById('protected-video-wrapper')?.closest('.grid');
+      if (docPane) docPane.remove();
+      if (grid) grid.classList.remove('lesson-doc-split-active');
     }
     function enhanceLessonDocViewerButtons() {
       const docBtns = document.querySelectorAll('#main-content button[onclick^="openEmbeddedViewer"]');
@@ -11513,7 +11640,7 @@
           const docsInCourse = visibleDocs.filter(d => (d.courseId || 'big_1') === c.id);
           const subjects = new Set(docsInCourse.map(d => d.subject || d.category || 'Tổng hợp'));
           return { id: c.id, title: c.title, thumbnail: c.thumbnail, teacher: c.teacher, docsCount: docsInCourse.length, subjectsCount: subjects.size, audience: c.audience, releaseDate: c.releaseDate };
-        });
+        }).filter(cg => isAdmin || cg.docsCount > 0);
         const generalDocs = visibleDocs.filter(d => d.courseId === 'general' || !DB.courses.some(c => c.id === d.courseId));
         if (generalDocs.length) {
           const subjects = new Set(generalDocs.map(d => d.subject || d.category || 'Tổng hợp'));
@@ -11534,7 +11661,13 @@
                 ${isAdmin ? `<button onclick="openAddLibraryModal()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold"><i class="fa-solid fa-plus mr-1.5"></i>Thêm tài liệu</button>` : ''}
               </div>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            ${!courseGroups.length ? `
+              <div class="edu-card-dark rounded-3xl p-10 text-center text-white space-y-3">
+                <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-3xl"><i class="fa-solid fa-lock"></i></div>
+                <h2 class="text-lg font-extrabold">Chưa có Thư viện khóa học nào được cấp quyền</h2>
+                <p class="text-xs text-slate-300">Tài khoản mới đăng ký chưa thể xem học liệu. Vui lòng liên hệ Admin hoặc kích hoạt khóa học tương ứng để mở quyền xem.</p>
+                <button onclick="openQuickActivateCourseModal()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold"><i class="fa-solid fa-key mr-1.5"></i>Nhập mã kích hoạt</button>
+              </div>` : `<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               ${courseGroups.map(cg => `
                 <div onclick="navigateTo('#/library/${cg.id}')" class="edu-card-dark cursor-pointer rounded-3xl overflow-hidden flex flex-col justify-between">
                   <div>
@@ -11557,7 +11690,7 @@
                   </div>
                 </div>
               `).join('')}
-            </div>
+            </div>`}
           </div>`;
         return;
       }
@@ -11677,6 +11810,21 @@
       return { state: 'open', badge: 'Đang mở thi', cls: 'edu-pill-emerald', label: closeT && Number.isFinite(closeT) ? 'Đóng lúc: ' + new Date(closeT).toLocaleString('vi-VN') : 'Mở tự do' };
     }
 
+    function canStudentAccessExam(user, ex) {
+      if (!user || !ex) return false;
+      if (user.role === 'admin') return true;
+      const mode = ex.visibility || (ex.openToAll === true ? 'all' : ((ex.allowedCourseIds && ex.allowedCourseIds.length) ? 'course' : ((ex.allowedUserIds && ex.allowedUserIds.length) ? 'selected' : 'none')));
+      if (mode === 'all') return true;
+      if (mode === 'course') {
+        const userCourses = user.allowedCourses || [];
+        return (ex.allowedCourseIds || []).some(cid => userCourses.includes(cid));
+      }
+      if (mode === 'selected') {
+        return (ex.allowedUserIds || []).includes(user.id);
+      }
+      return false;
+    }
+
     const _origRenderExamPage_v28 = renderExamPage;
     renderExamPage = function(container, routeParts = []) {
       const isAdmin = currentUser.role === 'admin';
@@ -11694,8 +11842,8 @@
 
       if (targetExamId) {
         const ex = (DB.exams || []).find(e => e.id === targetExamId);
-        if (!ex) {
-          container.innerHTML = `<div class="edu-card-dark rounded-3xl p-10 text-center text-white">Không tìm thấy đề thi. <a href="#/exam" class="text-indigo-400 underline font-bold ml-1">Quay lại</a></div>`;
+        if (!ex || !canStudentAccessExam(currentUser, ex)) {
+          container.innerHTML = `<div class="edu-card-dark rounded-3xl p-10 text-center text-white space-y-3"><div class="text-3xl text-amber-400"><i class="fa-solid fa-lock"></i></div><div class="text-lg font-extrabold">${!ex ? 'Không tìm thấy đề thi.' : 'Bạn chưa được phân quyền tham gia đề thi này.'}</div><a href="#/exam" class="inline-block px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">Quay lại danh sách</a></div>`;
           return;
         }
         const examUrl = `#/exam/${ex.id}`;
@@ -11837,8 +11985,11 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            ${(DB.exams || []).map(ex => {
+          ${(() => {
+            const visibleExams = (DB.exams || []).filter(ex => canStudentAccessExam(currentUser, ex));
+            if (!visibleExams.length) return `<div class="edu-card-dark rounded-3xl p-10 text-center text-white space-y-2"><div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-3xl"><i class="fa-solid fa-lock"></i></div><div class="text-lg font-extrabold">Chưa có đề thi thử nào được cấp quyền</div><p class="text-xs text-slate-300">Tài khoản mới đăng ký chưa thể xem đề thi. Vui lòng chờ Admin cấp quyền theo khóa học, cấp riêng hoặc mở cho tất cả học sinh.</p></div>`;
+            return `<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            ${visibleExams.map(ex => {
               const examUrl = `#/exam/${ex.id}`;
               const st = getExamRoomStatus(ex);
               const subCount = (DB.examSubmissions || []).filter(s => s.examId === ex.id).length;
@@ -11875,7 +12026,8 @@
                   </div>
                 </div>`;
             }).join('')}
-          </div>
+          </div>`;
+          })()}
 
           <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
             <h2 class="text-base font-extrabold text-slate-800 dark:text-white mb-4"><i class="fa-solid fa-award text-amber-500 mr-2"></i>Lịch Sử Nộp Bài & Giấy Chứng Nhận</h2>
@@ -11950,6 +12102,7 @@
       const ex = (DB.exams || []).find(e => e.id === examId);
       if (!ex) return;
       if (currentUser.role !== 'admin') {
+        if (!canStudentAccessExam(currentUser, ex)) { showToast('Bạn chưa được Admin cấp quyền tham gia đề thi này.', 'error'); return; }
         const st = getExamRoomStatus(ex);
         if (st.state === 'upcoming') { showToast(`Phòng thi chưa mở! ${st.label}`, 'warning'); return; }
         if (st.state === 'closed') { showToast(`Phòng thi đã đóng! ${st.label}`, 'error'); return; }
@@ -12016,7 +12169,18 @@
               <input id="ex-new-open-video" type="datetime-local" value="${escapeHtml(editEx?.openSolutionVideoAt||'')}" class="mt-0.5 w-full px-3 py-1.5 rounded-xl border bg-white dark:bg-slate-900" />
             </label>
           </div>
-          <p class="text-[10px] text-slate-500">Để trống = mở ngay sau khi học viên nộp bài (hoặc mở ngay đối với BXH & đóng phòng).</p>`;
+          <div class="pt-2 border-t border-indigo-200/70 dark:border-slate-700 space-y-1.5">
+            <div class="text-[10px] font-extrabold uppercase text-indigo-700 dark:text-indigo-300">Phân quyền xem & thi đề này</div>
+            <select id="ex-new-vis-mode" class="w-full px-3 py-1.5 rounded-xl border bg-white dark:bg-slate-900 text-xs font-bold">
+              <option value="course" ${(editEx?.visibility||'course')==='course'?'selected':''}>Theo khóa học đã kích hoạt</option>
+              <option value="selected" ${editEx?.visibility==='selected'?'selected':''}>Cấp riêng học sinh được tick phía trên</option>
+              <option value="all" ${(editEx?.visibility==='all' || editEx?.openToAll===true)?'selected':''}>Tất cả học sinh</option>
+            </select>
+            <div class="grid grid-cols-1 gap-1 max-h-24 overflow-y-auto">
+              ${(DB.courses||[]).map(c => `<label class="flex items-center gap-2 text-[11px]"><input type="checkbox" class="ex-allowed-course" value="${c.id}" ${(editEx?.allowedCourseIds||[]).includes(c.id)?'checked':''} /> ${escapeHtml(c.title)}</label>`).join('')}
+            </div>
+          </div>
+          <p class="text-[10px] text-slate-500">Để trống giờ mở = mở ngay sau khi học viên nộp bài (hoặc mở ngay đối với BXH & đóng phòng).</p>`;
         const submitBtn = form.querySelector('button[type="submit"]');
         if (submitBtn) form.insertBefore(box, submitBtn);
         else form.appendChild(box);
@@ -12032,6 +12196,8 @@
       const openExamDoc = document.getElementById('ex-new-open-examdoc')?.value || '';
       const openAnsDoc = document.getElementById('ex-new-open-ansdoc')?.value || '';
       const openVideo = document.getElementById('ex-new-open-video')?.value || '';
+      const visModeCap = document.getElementById('ex-new-vis-mode')?.value || 'course';
+      const allowedCoursesCap = Array.from(document.querySelectorAll('.ex-allowed-course:checked')).map(el => el.value);
       const prevIds = new Set((DB.exams || []).map(x => x.id));
       _origSaveNewExam_v28(e, editId);
       const modalClosed = document.getElementById('global-modal')?.classList.contains('hidden');
@@ -12047,6 +12213,9 @@
         target.openExamDocAt = openExamDoc;
         target.openAnswerDocAt = openAnsDoc;
         target.openSolutionVideoAt = openVideo;
+        target.visibility = visModeCap;
+        target.openToAll = visModeCap === 'all';
+        target.allowedCourseIds = allowedCoursesCap;
         saveDB();
         handleRoute();
       }
@@ -12066,7 +12235,7 @@
     });
 
     Object.assign(window, {
-      toggleLibraryDropdown, closeLibraryDropdown,
+      toggleLibraryDropdown, closeLibraryDropdown, adminConfirmPaymentSuccess, adminRejectPayment,
       handleRoute, renderAdminCommandCenter, renderCheckoutPage,
       renderForumPage, renderLibraryPage, showToast,
       toggleCoursesDropdown, closeCoursesDropdown, backToMyOrdersList,
