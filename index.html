@@ -11123,6 +11123,9 @@
                         <span class="text-xs text-slate-400">· ${formatVND(o.amount || 0)}</span>
                       </div>
                       <div class="flex items-center gap-1.5">
+                        ${(meta.code === 'PENDING' && o.paymentStatus !== 'PAID') ? `
+                          <button onclick="adminConfirmPaymentSuccess('${o.id}')" title="Xác nhận thanh toán & hoàn tất đặt hàng" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm flex items-center gap-1 transition"><i class="fa-solid fa-check"></i><span class="hidden sm:inline">Xác nhận</span></button>
+                        ` : ''}
                         <select onchange="adminQuickOrderStatus('${o.id}', this.value)" class="px-2.5 py-1.5 rounded-xl border font-bold text-xs bg-slate-50 dark:bg-slate-800">
                           ${['PENDING','CONFIRMED','SHIPPING','DELIVERED','CANCELLED'].map(s => `<option value="${s}" ${meta.code === s ? 'selected' : ''}>${s}</option>`).join('')}
                         </select>
