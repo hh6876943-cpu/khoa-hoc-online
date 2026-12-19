@@ -665,6 +665,57 @@
       color: #0f172a !important;
     }
   </style>
+
+  <style id="edumaster-live-v2026-css">
+    @keyframes lvFloatUp {
+      0% { transform: translateY(0) scale(0.85); opacity: 0; }
+      15% { opacity: 1; transform: translateY(-18px) scale(1.15); }
+      100% { transform: translateY(-190px) scale(1.0); opacity: 0; }
+    }
+    .lv-floating-emoji {
+      position: absolute;
+      bottom: 64px;
+      font-size: 1.75rem;
+      pointer-events: none;
+      user-select: none;
+      animation: lvFloatUp 2.6s ease-out forwards;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.35));
+      z-index: 45;
+    }
+    .lv-watermark-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      user-select: none;
+      overflow: hidden;
+      z-index: 30;
+      opacity: 0.16;
+      background-repeat: repeat;
+    }
+    .lv-capture-shield {
+      position: absolute;
+      inset: 0;
+      z-index: 38;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(18px);
+      background: rgba(15, 23, 42, 0.86);
+      color: #fff;
+      text-align: center;
+      padding: 1.5rem;
+    }
+    .lv-stage-protected {
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      user-select: none;
+    }
+    .lv-chat-scroll::-webkit-scrollbar { width: 5px; }
+    .lv-chat-scroll::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.4); border-radius: 999px; }
+    .lv-chat-scroll::-webkit-scrollbar-track { background: transparent; }
+    .lv-theater-hide { display: none !important; }
+  </style>
+
 </head>
 <body class="min-h-screen flex flex-col text-slate-900 dark:bg-slate-950 dark:text-slate-100">
 
@@ -1769,7 +1820,25 @@
         messages: Array.isArray(r.messages) ? r.messages : [],
         raisedHands: Array.isArray(r.raisedHands) ? r.raisedHands : [],
         poll: r.poll || null,
-        reactions: Array.isArray(r.reactions) ? r.reactions : []
+        polls: Array.isArray(r.polls) ? r.polls : (r.poll ? [r.poll] : []),
+        reactions: Array.isArray(r.reactions) ? r.reactions : [],
+        mode: r.mode || (String(r.embedUrl || '').includes('vdo.ninja') ? 'vdoninja' : 'embed'),
+        vdoRoomCode: r.vdoRoomCode || '',
+        vdoRes: r.vdoRes || '720p',
+        vdoMaxBitrate: Number(r.vdoMaxBitrate) || 1200,
+        vdoMaxFps: Number(r.vdoMaxFps) || 30,
+        approvalRequired: Boolean(r.approvalRequired),
+        pendingParticipants: Array.isArray(r.pendingParticipants) ? r.pendingParticipants : [],
+        kickedUserIds: Array.isArray(r.kickedUserIds) ? r.kickedUserIds : [],
+        allowStudentChat: r.allowStudentChat !== false,
+        chatVisibility: r.chatVisibility || 'all',
+        allowStudentMic: r.allowStudentMic !== false,
+        allowStudentCam: Boolean(r.allowStudentCam),
+        allowStudentRecord: Boolean(r.allowStudentRecord),
+        blockThirdPartyCapture: r.blockThirdPartyCapture !== false,
+        onStageUserIds: Array.isArray(r.onStageUserIds) ? r.onStageUserIds.slice(0, 3) : [],
+        pinnedMessageId: r.pinnedMessageId || null,
+        mediaRequests: (r.mediaRequests && typeof r.mediaRequests === 'object') ? r.mediaRequests : {}
       })) : base.liveRooms;
       merged.activationCodes = Array.isArray(raw.activationCodes) ? raw.activationCodes.map(c => ({
         ...c,
@@ -2992,7 +3061,21 @@
         </div>
         <label class="block text-xs font-bold">Tên bài học / chuyên đề<input id="cs-lesson" required value="${escapeHtml(ev.lesson||'')}" placeholder="Tên bài học" class="mt-1 w-full p-2.5 rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700"/></label>
         <label class="block text-xs font-bold">Giáo viên<input id="cs-teacher" value="${escapeHtml(ev.teacher||'')}" placeholder="Tên giáo viên" class="mt-1 w-full p-2.5 rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700"/></label>
-        <label class="block text-xs font-bold">Link phòng học (chuyển trực tiếp trong tab hiện tại)<input id="cs-target" type="url" value="${escapeHtml(ev.target||'')}" placeholder="https://..." class="mt-1 w-full p-2.5 rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700"/></label>
+        <div class="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 p-3.5 space-y-2.5">
+          <div class="text-xs font-extrabold text-amber-900 dark:text-amber-200"><i class="fa-solid fa-door-open mr-1.5"></i>Cấu hình nút “Vào phòng học”</div>
+          <div class="flex flex-wrap gap-3 text-xs">
+            <label class="flex items-center gap-1.5 font-semibold cursor-pointer">
+              <input type="radio" name="cs-link-type" value="external" ${(ev.linkType||((ev.target||'').startsWith('#/')?'internal':'external'))==='external'?'checked':''} onchange="const inp=document.getElementById('cs-target');inp.placeholder='https://meet.google.com/... hoặc https://vdo.ninja/...';document.getElementById('cs-link-hint').textContent='Chuyển trực tiếp đến liên kết bên ngoài web trong tab hiện tại.';"/>
+              Link bên ngoài web (https://...)
+            </label>
+            <label class="flex items-center gap-1.5 font-semibold cursor-pointer">
+              <input type="radio" name="cs-link-type" value="internal" ${(ev.linkType||((ev.target||'').startsWith('#/')?'internal':'external'))==='internal'?'checked':''} onchange="const inp=document.getElementById('cs-target');inp.placeholder='#/live/live_... hoặc #/courses/...';document.getElementById('cs-link-hint').textContent='Di chuyển nội bộ đến mục tương ứng trong web mà không tải lại / chuyển hướng trang.';"/>
+              Liên kết nội bộ trong web (#/...)
+            </label>
+          </div>
+          <input id="cs-target" type="text" value="${escapeHtml(ev.target||'')}" placeholder="${(ev.linkType||((ev.target||'').startsWith('#/')?'internal':'external'))==='internal'?'#/live/live_... hoặc #/courses/...':'https://...'}" class="w-full p-2.5 rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700 text-xs"/>
+          <p id="cs-link-hint" class="text-[11px] text-slate-500 dark:text-slate-400">${(ev.linkType||((ev.target||'').startsWith('#/')?'internal':'external'))==='internal'?'Di chuyển nội bộ đến mục tương ứng trong web mà không tải lại / chuyển hướng trang.':'Chuyển trực tiếp đến liên kết bên ngoài web trong tab hiện tại.'}</p>
+        </div>
         <label class="block text-xs font-bold">Link video bài giảng<input id="cs-video" type="url" value="${escapeHtml(ev.videoUrl||'')}" placeholder="Dán link YouTube / Drive / video..." class="mt-1 w-full p-2.5 rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700"/></label>
         <label class="block text-xs font-bold">Đường dẫn bài học trong Khóa học (tùy chọn)<input id="cs-lesson-link" value="${escapeHtml(ev.lessonLink||'')}" placeholder="#/courses/..." class="mt-1 w-full p-2.5 rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700"/></label>
         <section class="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 p-4 space-y-3">
@@ -3018,7 +3101,7 @@
       if(end<=start){showToast('Giờ kết thúc phải sau giờ bắt đầu.','error');return;}
       const item={id:id||'cs_'+Date.now(),date:document.getElementById('cs-date').value,startTime:start,endTime:end,
         subject:document.getElementById('cs-subject').value.trim(),lesson:document.getElementById('cs-lesson').value.trim(),
-        teacher:document.getElementById('cs-teacher').value.trim(),target:document.getElementById('cs-target').value.trim(),
+        teacher:document.getElementById('cs-teacher').value.trim(),target:document.getElementById('cs-target').value.trim(),linkType:document.querySelector('input[name="cs-link-type"]:checked')?.value||((document.getElementById('cs-target').value.trim().startsWith('#/'))?'internal':'external'),
         videoUrl:document.getElementById('cs-video').value.trim(),lessonLink:document.getElementById('cs-lesson-link').value.trim(),
         visibility:document.querySelector('input[name="cs-visibility"]:checked')?.value||'all',
         allowedStudentIds:Array.from(document.querySelectorAll('.cs-allowed-student:checked')).map(x=>x.value),
@@ -3070,15 +3153,24 @@
       if(!rawLink){showToast('Buổi học chưa được gắn link phòng học. Admin hãy cập nhật link rồi lưu lại.','error');return;}
       const state=getClassScheduleState(ev);
       if(state.key!=='soon'){showToast('Chỉ có thể vào phòng học từ 10 phút trước giờ bắt đầu đến khi kết thúc.','info');return;}
+      const linkType=ev.linkType||(rawLink.startsWith('#/')||rawLink.startsWith('#')?'internal':'external');
+      if(linkType==='internal'||rawLink.startsWith('#/')||rawLink.startsWith('#')){
+        let hashTarget=rawLink;
+        if(!hashTarget.startsWith('#'))hashTarget='#/'+hashTarget.replace(/^\/+/,'');
+        closeModal();
+        if(typeof navigateTo==='function'){navigateTo(hashTarget);}else{window.location.hash=hashTarget;}
+        showToast('Đang mở phòng học ngay trong hệ thống...','success');
+        return;
+      }
       let url;
       try{
         url=new URL(rawLink);
         if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.hostname==='.'||!url.hostname.includes('.'))throw new Error('invalid');
       }catch(_){
-        showToast('Link phòng học chưa hợp lệ. Hãy nhập đầy đủ địa chỉ, ví dụ https://meet.google.com/xxx-xxxx-xxx.','error');
+        showToast('Link phòng học chưa hợp lệ. Nhập https://... (link ngoài) hoặc #/live/... (liên kết nội bộ trong web).','error');
         return;
       }
-      // Điều hướng trực tiếp trong tab hiện tại đến phòng học.
+      // Giữ nguyên hành vi cũ với link bên ngoài web.
       window.location.href=url.href;
     }
     function openClassLessonVideo(id){
@@ -18821,6 +18913,1356 @@
       toggleExamDrawOverlay, toggleExamScratchpad,
       setExamDrawTool, setExamDrawColor, setExamDrawSize,
       clearExamCanvas, renderExamNavigatorOnly
+    });
+
+  
+    // =========================================================================
+    // LIVE ROOM v2026 — VDO.Ninja Low-Bandwidth + Full Organizer Controls
+    // Keeps ALL unrelated EduMaster Pro features & data 100% unchanged.
+    // =========================================================================
+    const LV_STATE = {
+      viewMode: 'default',       // 'default' | 'theater'
+      showDocs: false,           // split document viewer inside live room
+      activeDocIdx: 0,
+      replyTo: null,             // { id, user, text }
+      recQuality: '720p',        // '1080p' | '720p' | '480p'
+      isRecording: false,
+      recorder: null,
+      recStream: null,
+      recChunks: [],
+      recStartedAt: 0,
+      recTimer: null,
+      pollFormOpen: true,
+      pollOptionsCount: 2,
+      shieldActive: false,
+      currentRoomId: null,
+      localMicOn: false,
+      localCamOn: false
+    };
+
+    const LV_QUALITY_PRESETS = {
+      '1080p': { label: '1080p HD (30fps)', width: 1920, height: 1080, fps: 30, bitrateKbps: 2200, vdoQ: 2, estMbPerMin: 16.5, estGbPer3h: 2.97 },
+      '720p':  { label: '720p Tiết kiệm (30fps)', width: 1280, height: 720,  fps: 30, bitrateKbps: 1200, vdoQ: 1, estMbPerMin: 9.0,  estGbPer3h: 1.62 },
+      '480p':  { label: '480p Siêu nhẹ (24fps)', width: 854,  height: 480,  fps: 24, bitrateKbps: 650,  vdoQ: 0, estMbPerMin: 4.9,  estGbPer3h: 0.88 }
+    };
+
+    function lvGenCode(prefix = 'edulive') {
+      const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+      let out = '';
+      for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return `${prefix}_${out}`;
+    }
+
+    function lvGetRoom(roomId) {
+      return (DB.liveRooms || []).find(r => String(r.id) === String(roomId)) || null;
+    }
+
+    function lvEnsureRoomDefaults(r) {
+      if (!r) return r;
+      if (!r.mode) r.mode = String(r.embedUrl || '').includes('vdo.ninja') ? 'vdoninja' : 'embed';
+      if (!r.vdoRoomCode && r.mode === 'vdoninja') r.vdoRoomCode = lvGenCode('edu');
+      if (!r.vdoRes) r.vdoRes = '720p';
+      if (!r.vdoMaxBitrate) r.vdoMaxBitrate = LV_QUALITY_PRESETS[r.vdoRes]?.bitrateKbps || 1200;
+      if (!r.vdoMaxFps) r.vdoMaxFps = LV_QUALITY_PRESETS[r.vdoRes]?.fps || 30;
+      if (typeof r.approvalRequired !== 'boolean') r.approvalRequired = false;
+      if (!Array.isArray(r.pendingParticipants)) r.pendingParticipants = [];
+      if (!Array.isArray(r.kickedUserIds)) r.kickedUserIds = [];
+      if (!Array.isArray(r.participants)) r.participants = [];
+      if (typeof r.allowStudentChat !== 'boolean') r.allowStudentChat = true;
+      if (!r.chatVisibility) r.chatVisibility = 'all';
+      if (typeof r.allowStudentMic !== 'boolean') r.allowStudentMic = true;
+      if (typeof r.allowStudentCam !== 'boolean') r.allowStudentCam = false;
+      if (typeof r.allowStudentRecord !== 'boolean') r.allowStudentRecord = false;
+      if (typeof r.blockThirdPartyCapture !== 'boolean') r.blockThirdPartyCapture = true;
+      if (!Array.isArray(r.onStageUserIds)) r.onStageUserIds = [];
+      r.onStageUserIds = r.onStageUserIds.slice(0, 3);
+      if (!Array.isArray(r.raisedHands)) r.raisedHands = [];
+      if (!Array.isArray(r.attachedDocs)) r.attachedDocs = [];
+      if (!Array.isArray(r.messages)) r.messages = [];
+      if (!Array.isArray(r.polls)) r.polls = r.poll ? [r.poll] : [];
+      if (!r.mediaRequests || typeof r.mediaRequests !== 'object') r.mediaRequests = {};
+      return r;
+    }
+
+    function lvIsHost() {
+      return Boolean(currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher'));
+    }
+
+    function lvBuildVdoPushUrl(room) {
+      const code = encodeURIComponent(room.vdoRoomCode || lvGenCode('edu'));
+      const preset = LV_QUALITY_PRESETS[room.vdoRes] || LV_QUALITY_PRESETS['720p'];
+      const br = Number(room.vdoMaxBitrate) || preset.bitrateKbps;
+      const fps = Number(room.vdoMaxFps) || preset.fps;
+      const label = encodeURIComponent((currentUser?.name || room.host || 'GV').slice(0, 24));
+      return `https://vdo.ninja/?push=${code}&room=${code}&label=${label}&vb=${br}&maxframerate=${fps}&quality=${preset.vdoQ}&autostart=0&screenshare=1&stereo=0&ab=64`;
+    }
+
+    function lvBuildVdoViewUrl(room) {
+      const code = encodeURIComponent(room.vdoRoomCode || '');
+      const preset = LV_QUALITY_PRESETS[LV_STATE.recQuality] || LV_QUALITY_PRESETS[room.vdoRes] || LV_QUALITY_PRESETS['720p'];
+      const br = Math.min(Number(room.vdoMaxBitrate) || preset.bitrateKbps, preset.bitrateKbps);
+      return `https://vdo.ninja/?view=${code}&room=${code}&cleanoutput&autoplay&maxvideobitrate=${br}&quality=${preset.vdoQ}`;
+    }
+
+    function lvBuildWatermarkBg(text) {
+      const safe = String(text || 'EduMaster Live').replace(/[<>&"']/g, '');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160">
+        <text x="20" y="95" transform="rotate(-22 160 80)" fill="#f8fafc" font-family="Inter,Arial,sans-serif" font-size="13" font-weight="700">${safe}</text>
+      </svg>`;
+      return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+    }
+
+    function lvFormatDocEmbedUrl(raw) {
+      const u = String(raw || '').trim();
+      if (!u) return '';
+      if (/docs\.google\.com\/(document|spreadsheets|presentation)\/d\//.test(u)) {
+        return u.replace(/\/(edit|view).*$/, '/preview');
+      }
+      if (/drive\.google\.com\/file\/d\/([^/]+)/.test(u)) {
+        const m = u.match(/drive\.google\.com\/file\/d\/([^/]+)/);
+        return `https://drive.google.com/file/d/${m[1]}/preview`;
+      }
+      return u;
+    }
+
+    function lvResolveStageUrl(room) {
+      if (room.mode === 'vdoninja' && room.vdoRoomCode) {
+        return lvBuildVdoViewUrl(room);
+      }
+      const raw = String(room.embedUrl || '').trim();
+      if (!raw) return '';
+      if (raw.includes('vdo.ninja')) return raw.includes('cleanoutput') ? raw : (raw + (raw.includes('?') ? '&' : '?') + 'cleanoutput&autoplay');
+      if (typeof formatLiveMultiUrl === 'function') {
+        try { return formatLiveMultiUrl(raw); } catch (_) { return raw; }
+      }
+      return raw;
+    }
+
+    function lvEnsurePresence(room) {
+      if (!currentUser || !room) return;
+      if (lvIsHost()) return;
+      if (room.kickedUserIds.includes(currentUser.id)) return;
+      const inList = room.participants.find(p => p.userId === currentUser.id);
+      const inPending = room.pendingParticipants.find(p => p.userId === currentUser.id);
+      if (room.approvalRequired && !inList && !inPending) {
+        room.pendingParticipants.push({
+          userId: currentUser.id,
+          name: currentUser.name || 'Học sinh',
+          email: currentUser.email || '',
+          requestedAt: Date.now()
+        });
+        saveDB();
+        return;
+      }
+      if (!room.approvalRequired && !inList) {
+        room.participants.push({
+          userId: currentUser.id,
+          name: currentUser.name || 'Học sinh',
+          email: currentUser.email || '',
+          micOn: false,
+          camOn: false,
+          joinedAt: Date.now()
+        });
+        saveDB();
+      }
+    }
+
+    function lvSpawnFloatingEmoji(emoji) {
+      const layer = document.getElementById('lv-emoji-layer');
+      if (!layer) return;
+      const el = document.createElement('span');
+      el.className = 'lv-floating-emoji';
+      el.textContent = emoji;
+      el.style.left = `${14 + Math.random() * 72}%`;
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 2700);
+    }
+
+    function lvSendReaction(roomId, emoji) {
+      lvSpawnFloatingEmoji(emoji);
+      const room = lvGetRoom(roomId);
+      if (!room) return;
+      if (!Array.isArray(room.reactions)) room.reactions = [];
+      room.reactions.push({ emoji, user: currentUser?.name || 'Ẩn danh', time: Date.now() });
+      if (room.reactions.length > 40) room.reactions = room.reactions.slice(-40);
+      saveDB();
+    }
+
+    function lvSetRecQuality(q, roomId) {
+      if (!LV_QUALITY_PRESETS[q]) return;
+      LV_STATE.recQuality = q;
+      const p = LV_QUALITY_PRESETS[q];
+      showToast(`Chất lượng xem/ghi phía máy học sinh: ${p.label} (~${p.bitrateKbps} kbps ≈ ${p.estGbPer3h} GB / 3 giờ).`, 'info');
+      const room = lvGetRoom(roomId);
+      if (room && room.mode === 'vdoninja') {
+        const ifr = document.getElementById('lv-stage-iframe');
+        if (ifr) ifr.src = lvBuildVdoViewUrl(room);
+      }
+      handleRoute();
+    }
+
+    function lvToggleViewMode() {
+      LV_STATE.viewMode = LV_STATE.viewMode === 'theater' ? 'default' : 'theater';
+      handleRoute();
+    }
+
+    function lvToggleDocsPanel(idx) {
+      if (typeof idx === 'number') {
+        LV_STATE.activeDocIdx = idx;
+        LV_STATE.showDocs = true;
+      } else {
+        LV_STATE.showDocs = !LV_STATE.showDocs;
+      }
+      handleRoute();
+    }
+
+    function lvTogglePiP() {
+      const vid = document.querySelector('#lv-stage-box video');
+      if (vid && document.pictureInPictureEnabled) {
+        if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+        else vid.requestPictureInPicture().catch(() => showToast('Trình duyệt không cho phép PiP với luồng iframe nhúng.', 'warning'));
+      } else {
+        showToast('Chế độ Hình trong Hình (PiP) áp dụng trực tiếp cho thẻ video; với iframe VDO.Ninja bạn có thể thu nhỏ hoặc dùng chế độ toàn chiều rộng.', 'info');
+      }
+    }
+
+    function lvToggleFullscreen() {
+      const box = document.getElementById('lv-stage-box');
+      if (!box) return;
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if (box.requestFullscreen) {
+        box.requestFullscreen().catch(() => showToast('Không thể bật toàn màn hình trên trình duyệt này.', 'warning'));
+      }
+    }
+
+    function lvReloadStream(roomId) {
+      const room = lvGetRoom(roomId);
+      if (!room) return;
+      const ifr = document.getElementById('lv-stage-iframe');
+      if (ifr) {
+        const u = lvResolveStageUrl(room);
+        ifr.src = 'about:blank';
+        setTimeout(() => { ifr.src = u; }, 120);
+        showToast('Đang kết nối lại luồng phát trực tiếp...', 'info');
+      } else {
+        handleRoute();
+      }
+    }
+
+    async function lvToggleLocalRecording(roomId) {
+      const _recRoom = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!LV_STATE.isRecording && !lvIsHost() && (!_recRoom || !_recRoom.allowStudentRecord)) {
+        showToast('Giáo viên/Admin đã khóa quyền ghi hình đối với học sinh.', 'warning');
+        return;
+      }
+      if (LV_STATE.isRecording) {
+        if (LV_STATE.recorder && LV_STATE.recorder.state !== 'inactive') {
+          LV_STATE.recorder.stop();
+        }
+        return;
+      }
+      const preset = LV_QUALITY_PRESETS[LV_STATE.recQuality] || LV_QUALITY_PRESETS['720p'];
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { width: { ideal: preset.width }, height: { ideal: preset.height }, frameRate: { ideal: preset.fps } },
+          audio: true
+        });
+        const mimeOptions = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+        const mimeType = mimeOptions.find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+        const recorder = new MediaRecorder(stream, {
+          mimeType,
+          videoBitsPerSecond: preset.bitrateKbps * 1000,
+          audioBitsPerSecond: 64000
+        });
+        LV_STATE.recStream = stream;
+        LV_STATE.recorder = recorder;
+        LV_STATE.recChunks = [];
+        LV_STATE.recStartedAt = Date.now();
+        LV_STATE.isRecording = true;
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) LV_STATE.recChunks.push(ev.data);
+        };
+        recorder.onstop = () => {
+          clearInterval(LV_STATE.recTimer);
+          const blob = new Blob(LV_STATE.recChunks, { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const ts = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+          a.href = url;
+          a.download = `EduMaster_Live_${LV_STATE.recQuality}_${ts}.webm`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          (stream.getTracks() || []).forEach(t => t.stop());
+          LV_STATE.isRecording = false;
+          LV_STATE.recChunks = [];
+          LV_STATE.recorder = null;
+          LV_STATE.recStream = null;
+          showToast(`Đã tải xuống bản ghi (${(blob.size / (1024 * 1024)).toFixed(1)} MB) trực tiếp về máy bạn — không lưu lên server!`, 'success');
+          handleRoute();
+        };
+        stream.getVideoTracks()[0].addEventListener('ended', () => {
+          if (LV_STATE.recorder && LV_STATE.recorder.state !== 'inactive') LV_STATE.recorder.stop();
+        });
+        // timeslice 5s giúp ghi mượt video ~3 tiếng trực tiếp bằng RAM/băng thông máy người ghi
+        recorder.start(5000);
+        LV_STATE.recTimer = setInterval(() => {
+          const el = document.getElementById('lv-rec-elapsed');
+          if (el) {
+            const s = Math.floor((Date.now() - LV_STATE.recStartedAt) / 1000);
+            const h = String(Math.floor(s / 3600)).padStart(2, '0');
+            const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+            const sec = String(s % 60).padStart(2, '0');
+            el.textContent = `${h}:${m}:${sec}`;
+          }
+        }, 1000);
+        showToast(`Bắt đầu ghi ${preset.label} cục bộ trên máy bạn (0 MB dung lượng server).`, 'success');
+        handleRoute();
+      } catch (err) {
+        showToast('Đã hủy hoặc trình duyệt chưa cấp quyền ghi màn hình.', 'warning');
+      }
+    }
+
+    function lvToggleMyMedia(roomId, type) {
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      if (!lvIsHost()) {
+        if (type === 'mic' && !room.allowStudentMic) { showToast('Giáo viên/Admin đang khóa quyền bật Micro của học sinh.', 'warning'); return; }
+        if (type === 'cam' && !room.allowStudentCam) { showToast('Giáo viên/Admin đang khóa quyền bật Camera của học sinh.', 'warning'); return; }
+      }
+      if (type === 'mic') LV_STATE.localMicOn = !LV_STATE.localMicOn;
+      else LV_STATE.localCamOn = !LV_STATE.localCamOn;
+      const p = room.participants.find(x => x.userId === currentUser?.id);
+      if (p) {
+        if (type === 'mic') p.micOn = LV_STATE.localMicOn;
+        else p.camOn = LV_STATE.localCamOn;
+        saveDB();
+      }
+      showToast(`${type === 'mic' ? 'Micro' : 'Camera'}: ${(type === 'mic' ? LV_STATE.localMicOn : LV_STATE.localCamOn) ? 'ĐANG BẬT' : 'ĐÃ TẮT'}`, 'info');
+      handleRoute();
+    }
+
+    // ---------- Chat Enhanced (Pin, Reply, React, Delete, Visibility) ----------
+    function lvSetReply(msgId, user, text) {
+      LV_STATE.replyTo = { id: msgId, user, text: String(text || '').slice(0, 80) };
+      handleRoute();
+      setTimeout(() => document.getElementById('lv-chat-input')?.focus(), 40);
+    }
+
+    function lvClearReply() {
+      LV_STATE.replyTo = null;
+      handleRoute();
+    }
+
+    function lvSendChat(e, roomId) {
+      e.preventDefault();
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room || !currentUser) return;
+      if (!lvIsHost() && (!room.allowStudentChat || room.chatVisibility === 'disabled')) {
+        showToast('Chat hiện đang bị khóa bởi Giáo viên/Admin.', 'warning');
+        return;
+      }
+      const inp = document.getElementById('lv-chat-input');
+      const text = (inp?.value || '').trim();
+      if (!text) return;
+      const now = new Date();
+      const msg = {
+        id: 'm_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+        userId: currentUser.id,
+        user: currentUser.name || 'Người dùng',
+        handle: (currentUser.email || '').split('@')[0] || '',
+        role: currentUser.role || 'student',
+        text,
+        time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        replyTo: LV_STATE.replyTo ? { ...LV_STATE.replyTo } : null,
+        reactions: {}
+      };
+      room.messages.push(msg);
+      if (room.messages.length > 300) room.messages = room.messages.slice(-300);
+      LV_STATE.replyTo = null;
+      saveDB();
+      if (inp) inp.value = '';
+      handleRoute();
+    }
+
+    function lvPinMessage(roomId, msgId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      room.pinnedMessageId = room.pinnedMessageId === msgId ? null : msgId;
+      saveDB();
+      showToast(room.pinnedMessageId ? 'Đã ghim tin nhắn lên đầu khung chat.' : 'Đã bỏ ghim tin nhắn.', 'info');
+      handleRoute();
+    }
+
+    function lvReactMessage(roomId, msgId, emoji) {
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room || !currentUser) return;
+      const msg = room.messages.find(m => m.id === msgId);
+      if (!msg) return;
+      if (!msg.reactions || typeof msg.reactions !== 'object') msg.reactions = {};
+      if (!Array.isArray(msg.reactions[emoji])) msg.reactions[emoji] = [];
+      const idx = msg.reactions[emoji].indexOf(currentUser.id);
+      if (idx >= 0) msg.reactions[emoji].splice(idx, 1);
+      else msg.reactions[emoji].push(currentUser.id);
+      if (!msg.reactions[emoji].length) delete msg.reactions[emoji];
+      saveDB();
+      handleRoute();
+    }
+
+    function lvDeleteMessage(roomId, msgId) {
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room || !currentUser) return;
+      const msg = room.messages.find(m => m.id === msgId);
+      if (!msg) return;
+      if (!lvIsHost() && msg.userId !== currentUser.id) return;
+      room.messages = room.messages.filter(m => m.id !== msgId);
+      if (room.pinnedMessageId === msgId) room.pinnedMessageId = null;
+      saveDB();
+      handleRoute();
+    }
+
+    // ---------- Organizer Controls (Admin / Teacher) ----------
+    function lvUpdatePerm(roomId, key, val) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      room[key] = val;
+      saveDB();
+      showToast('Đã cập nhật quyền phòng Live.', 'success');
+      lvOpenOrganizerModal(roomId);
+      if (LV_STATE.currentRoomId === roomId) {
+        const curScroll = window.scrollY;
+        renderLivePage(document.getElementById('app-view') || document.querySelector('main'), [roomId]);
+        window.scrollTo(0, curScroll);
+      }
+    }
+
+    function lvApproveStudent(roomId, userId, approve) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const req = room.pendingParticipants.find(p => p.userId === userId);
+      room.pendingParticipants = room.pendingParticipants.filter(p => p.userId !== userId);
+      if (approve && req && !room.participants.find(p => p.userId === userId)) {
+        room.participants.push({ userId: req.userId, name: req.name, email: req.email, micOn: false, camOn: false, joinedAt: Date.now() });
+        showToast(`Đã duyệt ${req.name} vào phòng.`, 'success');
+      } else if (!approve) {
+        if (!room.kickedUserIds.includes(userId)) room.kickedUserIds.push(userId);
+        showToast('Đã từ chối yêu cầu tham gia.', 'warning');
+      }
+      saveDB();
+      lvOpenOrganizerModal(roomId);
+    }
+
+    function lvInviteStudent(roomId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const sel = document.getElementById('lv-invite-student-id');
+      const uid = sel?.value;
+      if (!uid) return;
+      const u = (DB.users || []).find(x => x.id === uid);
+      if (!u) return;
+      room.kickedUserIds = room.kickedUserIds.filter(id => id !== uid);
+      if (!room.allowedStudentIds.includes(uid)) room.allowedStudentIds.push(uid);
+      if (!room.participants.find(p => p.userId === uid)) {
+        room.participants.push({ userId: u.id, name: u.name, email: u.email, micOn: false, camOn: false, joinedAt: Date.now() });
+      }
+      saveDB();
+      showToast(`Đã thêm/mời ${u.name} vào phòng Live.`, 'success');
+      lvOpenOrganizerModal(roomId);
+    }
+
+    function lvKickStudent(roomId, userId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      if (!room.kickedUserIds.includes(userId)) room.kickedUserIds.push(userId);
+      room.participants = room.participants.filter(p => p.userId !== userId);
+      room.onStageUserIds = room.onStageUserIds.filter(id => id !== userId);
+      room.raisedHands = room.raisedHands.filter(h => h.userId !== userId);
+      saveDB();
+      showToast('Đã mời học sinh ra khỏi phòng Live.', 'warning');
+      lvOpenOrganizerModal(roomId);
+    }
+
+    function lvUnkickStudent(roomId, userId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      room.kickedUserIds = room.kickedUserIds.filter(id => id !== userId);
+      saveDB();
+      showToast('Đã gỡ chặn học sinh.', 'success');
+      lvOpenOrganizerModal(roomId);
+    }
+
+    function lvToggleOnStage(roomId, userId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const idx = room.onStageUserIds.indexOf(userId);
+      if (idx >= 0) {
+        room.onStageUserIds.splice(idx, 1);
+        showToast('Đã đưa học sinh xuống khỏi bảng.', 'info');
+      } else {
+        if (room.onStageUserIds.length >= 3) {
+          showToast('Mỗi lần chỉ được gọi tối đa 3 học sinh lên bảng!', 'warning');
+          return;
+        }
+        room.onStageUserIds.push(userId);
+        room.raisedHands = room.raisedHands.filter(h => h.userId !== userId);
+        const u = (DB.users || []).find(x => x.id === userId) || room.participants.find(p => p.userId === userId);
+        showToast(`Đã gọi ${u?.name || 'học sinh'} lên bảng (${room.onStageUserIds.length}/3)!`, 'success');
+      }
+      saveDB();
+      lvOpenOrganizerModal(roomId);
+    }
+
+    function lvCallRandomToBoard(roomId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      if (room.onStageUserIds.length >= 3) {
+        showToast('Bảng đã đủ 3 học sinh. Hãy đưa 1 bạn xuống trước khi gọi tiếp.', 'warning');
+        return;
+      }
+      const candidates = room.participants.filter(p => !room.onStageUserIds.includes(p.userId));
+      if (!candidates.length) {
+        showToast('Chưa có học sinh nào khác trong phòng để gọi ngẫu nhiên.', 'info');
+        return;
+      }
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      lvToggleOnStage(roomId, pick.userId);
+    }
+
+    function lvRequestStudentMedia(roomId, userId, type) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const prev = room.mediaRequests[userId] || {};
+      const key = type === 'mic' ? 'reqMic' : 'reqCam';
+      room.mediaRequests[userId] = { ...prev, [key]: !prev[key], at: Date.now() };
+      saveDB();
+      showToast(room.mediaRequests[userId][key] ? `Đã gửi yêu cầu bật ${type === 'mic' ? 'Micro' : 'Camera'} tới học sinh.` : `Đã hủy yêu cầu bật ${type === 'mic' ? 'Micro' : 'Camera'}.`, 'info');
+      lvOpenOrganizerModal(roomId);
+    }
+
+    function lvAddDoc(roomId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const title = (document.getElementById('lv-new-doc-title')?.value || '').trim() || 'Tài liệu buổi học';
+      const url = (document.getElementById('lv-new-doc-url')?.value || '').trim();
+      if (!url) { showToast('Hãy dán đường dẫn tài liệu hợp lệ.', 'warning'); return; }
+      room.attachedDocs.push({ title, url });
+      saveDB();
+      LV_STATE.showDocs = true;
+      LV_STATE.activeDocIdx = room.attachedDocs.length - 1;
+      showToast('Đã gắn tài liệu trực tiếp vào phòng Live!', 'success');
+      handleRoute();
+    }
+
+    function lvRemoveDoc(roomId, idx) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      room.attachedDocs.splice(idx, 1);
+      if (LV_STATE.activeDocIdx >= room.attachedDocs.length) LV_STATE.activeDocIdx = Math.max(0, room.attachedDocs.length - 1);
+      saveDB();
+      handleRoute();
+    }
+
+    function lvSaveStreamSettings(roomId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const mode = document.getElementById('lv-set-mode')?.value || 'vdoninja';
+      const code = (document.getElementById('lv-set-vdo-code')?.value || '').trim();
+      const res = document.getElementById('lv-set-vdo-res')?.value || '720p';
+      const url = (document.getElementById('lv-set-embed-url')?.value || '').trim();
+      const status = document.getElementById('lv-set-status')?.value || room.status;
+      room.mode = mode;
+      room.vdoRoomCode = code || room.vdoRoomCode || lvGenCode('edu');
+      room.vdoRes = res;
+      room.vdoMaxBitrate = LV_QUALITY_PRESETS[res]?.bitrateKbps || 1200;
+      room.vdoMaxFps = LV_QUALITY_PRESETS[res]?.fps || 30;
+      if (url) room.embedUrl = url;
+      room.status = status;
+      saveDB();
+      showToast('Đã lưu cấu hình nguồn phát & băng thông.', 'success');
+      handleRoute();
+    }
+
+    function lvOpenOrganizerModal(roomId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const students = (DB.users || []).filter(u => u.role === 'student');
+      const pushUrl = lvBuildVdoPushUrl(room);
+      const pendingHtml = room.pendingParticipants.length ? room.pendingParticipants.map(p => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
+          <div class="min-w-0">
+            <div class="text-xs font-bold truncate">${escapeHtml(p.name)}</div>
+            <div class="text-[10px] text-slate-500 truncate">${escapeHtml(p.email || '')}</div>
+          </div>
+          <div class="flex gap-1.5 shrink-0">
+            <button onclick="lvApproveStudent('${roomId}','${p.userId}',true)" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Duyệt</button>
+            <button onclick="lvApproveStudent('${roomId}','${p.userId}',false)" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold">Từ chối</button>
+          </div>
+        </div>`).join('') : '<div class="text-[11px] text-slate-400">Không có học sinh chờ duyệt.</div>';
+
+      const partsHtml = room.participants.length ? room.participants.map(p => {
+        const onStage = room.onStageUserIds.includes(p.userId);
+        const req = room.mediaRequests[p.userId] || {};
+        return `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <div class="min-w-0">
+            <div class="text-xs font-bold truncate flex items-center gap-1.5">
+              ${escapeHtml(p.name || 'Học sinh')}
+              ${onStage ? '<span class="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-extrabold">LÊN BẢNG</span>' : ''}
+            </div>
+            <div class="text-[10px] text-slate-500">Mic: ${p.micOn ? 'Bật' : 'Tắt'} • Cam: ${p.camOn ? 'Bật' : 'Tắt'}</div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="lvToggleOnStage('${roomId}','${p.userId}')" title="Gọi lên bảng (tối đa 3)" class="px-2 py-1 rounded-lg text-[10px] font-bold ${onStage ? 'bg-amber-500 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}"><i class="fa-solid fa-chalkboard-user mr-1"></i>${onStage ? 'Xuống' : 'Lên bảng'}</button>
+            <button onclick="lvRequestStudentMedia('${roomId}','${p.userId}','mic')" title="Yêu cầu bật Mic" class="w-7 h-7 rounded-lg text-[11px] ${req.reqMic ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700'}"><i class="fa-solid fa-microphone"></i></button>
+            <button onclick="lvRequestStudentMedia('${roomId}','${p.userId}','cam')" title="Yêu cầu bật Cam" class="w-7 h-7 rounded-lg text-[11px] ${req.reqCam ? 'bg-sky-600 text-white' : 'bg-slate-200 dark:bg-slate-700'}"><i class="fa-solid fa-video"></i></button>
+            <button onclick="lvKickStudent('${roomId}','${p.userId}')" title="Kick khỏi phòng" class="w-7 h-7 rounded-lg bg-rose-600 text-white text-[11px]"><i class="fa-solid fa-user-xmark"></i></button>
+          </div>
+        </div>`;
+      }).join('') : '<div class="text-[11px] text-slate-400">Chưa có học sinh tham gia.</div>';
+
+      const kickedHtml = room.kickedUserIds.length ? room.kickedUserIds.map(uid => {
+        const u = (DB.users || []).find(x => x.id === uid);
+        return `<div class="flex items-center justify-between p-2 rounded-lg bg-rose-50 dark:bg-rose-950/30 text-xs"><span>${escapeHtml(u?.name || uid)}</span><button onclick="lvUnkickStudent('${roomId}','${uid}')" class="text-[11px] font-bold text-emerald-600 underline">Mời lại</button></div>`;
+      }).join('') : '';
+
+      openModal('Bảng Điều Khiển Giáo Viên / Admin', `
+        <div class="space-y-4 text-xs">
+          <!-- Nguồn phát VDO.Ninja / Nhúng -->
+          <section class="p-3.5 rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/20 space-y-2.5">
+            <div class="font-extrabold text-amber-900 dark:text-amber-200 flex items-center justify-between">
+              <span><i class="fa-solid fa-tower-broadcast mr-1.5"></i>Nguồn phát & Tối ưu băng thông</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px]">0đ · Không giới hạn</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label class="font-bold">Chế độ
+                <select id="lv-set-mode" class="mt-1 w-full p-2 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700">
+                  <option value="vdoninja" ${room.mode==='vdoninja'?'selected':''}>VDO.Ninja (Khuyên dùng)</option>
+                  <option value="embed" ${room.mode==='embed'?'selected':''}>Link nhúng ngoài (Embed)</option>
+                </select>
+              </label>
+              <label class="font-bold">Mã phòng VDO.Ninja
+                <input id="lv-set-vdo-code" value="${escapeHtml(room.vdoRoomCode||'')}" placeholder="edu_xxxx" class="mt-1 w-full p-2 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700"/>
+              </label>
+              <label class="font-bold">Chất lượng phát (máy GV)
+                <select id="lv-set-vdo-res" class="mt-1 w-full p-2 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700">
+                  <option value="480p" ${room.vdoRes==='480p'?'selected':''}>480p (~650 kbps · 15 HS ≈ 9.8 Mbps)</option>
+                  <option value="720p" ${room.vdoRes==='720p'?'selected':''}>720p (~1200 kbps · 15 HS ≈ 18 Mbps)</option>
+                  <option value="1080p" ${room.vdoRes==='1080p'?'selected':''}>1080p (~2200 kbps · 15 HS ≈ 33 Mbps)</option>
+                </select>
+              </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label class="sm:col-span-2 font-bold">Link nhúng ngoài (nếu chọn Embed)
+                <input id="lv-set-embed-url" value="${escapeHtml(room.embedUrl||'')}" placeholder="https://..." class="mt-1 w-full p-2 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700"/>
+              </label>
+              <label class="font-bold">Trạng thái phòng
+                <select id="lv-set-status" class="mt-1 w-full p-2 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700">
+                  <option value="live" ${room.status==='live'?'selected':''}>Đang phát</option>
+                  <option value="upcoming" ${room.status==='upcoming'?'selected':''}>Sắp diễn ra</option>
+                  <option value="ended" ${room.status==='ended'?'selected':''}>Đã kết thúc</option>
+                </select>
+              </label>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="lvSaveStreamSettings('${roomId}')" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold">Lưu cấu hình phát</button>
+              <a href="${escapeHtml(pushUrl)}" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5"><i class="fa-solid fa-video"></i>Mở link phát VDO.Ninja (GV)</a>
+            </div>
+          </section>
+
+          <!-- Quyền phòng học -->
+          <section class="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+            <div class="font-extrabold text-slate-800 dark:text-slate-100"><i class="fa-solid fa-shield-halved mr-1.5 text-orange-500"></i>Quyền người tham gia & Bảo mật</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800 cursor-pointer">
+                <span class="font-semibold">Cho phép học sinh gửi Chat</span>
+                <input type="checkbox" ${room.allowStudentChat?'checked':''} onchange="lvUpdatePerm('${roomId}','allowStudentChat',this.checked)" class="accent-amber-500 w-4 h-4"/>
+              </label>
+              <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800 cursor-pointer">
+                <span class="font-semibold">Duyệt học sinh trước khi vào</span>
+                <input type="checkbox" ${room.approvalRequired?'checked':''} onchange="lvUpdatePerm('${roomId}','approvalRequired',this.checked)" class="accent-amber-500 w-4 h-4"/>
+              </label>
+              <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800 cursor-pointer">
+                <span class="font-semibold">Cho phép HS tự bật Mic</span>
+                <input type="checkbox" ${room.allowStudentMic?'checked':''} onchange="lvUpdatePerm('${roomId}','allowStudentMic',this.checked)" class="accent-amber-500 w-4 h-4"/>
+              </label>
+              <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800 cursor-pointer">
+                <span class="font-semibold">Cho phép HS tự bật Camera</span>
+                <input type="checkbox" ${room.allowStudentCam?'checked':''} onchange="lvUpdatePerm('${roomId}','allowStudentCam',this.checked)" class="accent-amber-500 w-4 h-4"/>
+              </label>
+              <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800 cursor-pointer sm:col-span-2">
+                <span class="font-semibold">Cho phép học sinh tự ghi màn hình (Ghi 1080p)</span>
+                <input type="checkbox" ${room.allowStudentRecord?'checked':''} onchange="lvUpdatePerm('${roomId}','allowStudentRecord',this.checked)" class="accent-amber-500 w-4 h-4"/>
+              </label>
+              <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800 cursor-pointer sm:col-span-2">
+                <span class="font-semibold">Chặn ứng dụng thứ 3 thu/phát lại màn hình & bật Watermark học sinh</span>
+                <input type="checkbox" ${room.blockThirdPartyCapture?'checked':''} onchange="lvUpdatePerm('${roomId}','blockThirdPartyCapture',this.checked)" class="accent-amber-500 w-4 h-4"/>
+              </label>
+            </div>
+            <div>
+              <span class="font-bold text-slate-500 uppercase">Chế độ hiển thị Chat:</span>
+              <div class="flex flex-wrap gap-2 mt-1.5">
+                <button onclick="lvUpdatePerm('${roomId}','chatVisibility','all')" class="px-3 py-1.5 rounded-lg font-bold ${room.chatVisibility==='all'?'bg-amber-500 text-white':'bg-slate-100 dark:bg-slate-800'}">HS thấy chat của nhau</button>
+                <button onclick="lvUpdatePerm('${roomId}','chatVisibility','host_only')" class="px-3 py-1.5 rounded-lg font-bold ${room.chatVisibility==='host_only'?'bg-amber-500 text-white':'bg-slate-100 dark:bg-slate-800'}">HS không thấy chat của nhau</button>
+                <button onclick="lvUpdatePerm('${roomId}','chatVisibility','disabled')" class="px-3 py-1.5 rounded-lg font-bold ${room.chatVisibility==='disabled'?'bg-rose-600 text-white':'bg-slate-100 dark:bg-slate-800'}">Tắt chat hoàn toàn</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Thêm / Mời học sinh -->
+          <section class="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
+            <div class="font-extrabold">Mời / Thêm học sinh vào phòng</div>
+            <div class="flex gap-2">
+              <select id="lv-invite-student-id" class="flex-1 p-2 rounded-xl border bg-white dark:bg-slate-800 dark:border-slate-700">
+                ${students.map(s => `<option value="${s.id}">${escapeHtml(s.name)} (${escapeHtml(s.email || '')})</option>`).join('')}
+              </select>
+              <button onclick="lvInviteStudent('${roomId}')" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">Thêm</button>
+            </div>
+          </section>
+
+          <!-- Hàng chờ duyệt -->
+          <section class="space-y-2">
+            <div class="font-extrabold">Hàng chờ duyệt (${room.pendingParticipants.length})</div>
+            <div class="space-y-1.5 max-h-36 overflow-y-auto">${pendingHtml}</div>
+          </section>
+
+          <!-- Danh sách tham gia & Gọi lên bảng -->
+          <section class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold">Danh sách học sinh (${room.participants.length}) · Lên bảng: ${room.onStageUserIds.length}/3</span>
+              <button onclick="lvCallRandomToBoard('${roomId}')" class="px-3 py-1 rounded-lg bg-amber-500 text-white text-[11px] font-bold"><i class="fa-solid fa-shuffle mr-1"></i>Gọi ngẫu nhiên</button>
+            </div>
+            <div class="space-y-1.5 max-h-56 overflow-y-auto">${partsHtml}</div>
+          </section>
+
+          ${kickedHtml ? `<section class="space-y-1.5"><div class="font-extrabold text-rose-600">Đã bị kick (${room.kickedUserIds.length})</div>${kickedHtml}</section>` : ''}
+        </div>
+      `, 'max-w-2xl');
+    }
+
+    // ---------- Poll Modal (matching image_aff365.png: max 6 options) ----------
+    function lvOpenPollModal(roomId) {
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      if (LV_STATE.pollOptionsCount < 2) LV_STATE.pollOptionsCount = 2;
+      const optInputs = Array.from({ length: LV_STATE.pollOptionsCount }, (_, i) => `
+        <div class="flex items-center gap-2">
+          <input type="text" class="lv-poll-opt flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-[#1e1e24] border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-amber-400" placeholder="Lựa chọn ${i + 1}" />
+          ${LV_STATE.pollOptionsCount > 2 ? `<button type="button" onclick="lvRemovePollOption('${roomId}')" class="text-slate-400 hover:text-rose-500 px-1.5"><i class="fa-solid fa-trash text-xs"></i></button>` : ''}
+        </div>
+      `).join('');
+
+      const activePollsHtml = (room.polls || []).slice().reverse().map(p => {
+        const total = (p.options || []).reduce((acc, o) => acc + ((o.votes || []).length), 0) || 0;
+        const myVote = (p.options || []).findIndex(o => (o.votes || []).includes(currentUser?.id));
+        return `
+          <div class="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#1a1a20] space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="text-sm font-extrabold">${escapeHtml(p.question)}</div>
+              ${lvIsHost() ? `<button onclick="lvDeletePoll('${roomId}','${p.id}')" class="text-[11px] text-rose-500 hover:underline shrink-0">Xóa</button>` : ''}
+            </div>
+            <div class="space-y-1.5">
+              ${(p.options || []).map((o, idx) => {
+                const cnt = (o.votes || []).length;
+                const pct = total ? Math.round((cnt / total) * 100) : 0;
+                const voted = myVote === idx;
+                return `
+                  <button type="button" onclick="lvVotePoll('${roomId}','${p.id}',${idx})" class="w-full text-left relative overflow-hidden rounded-xl border ${voted ? 'border-amber-400 bg-amber-50/40 dark:bg-amber-900/20' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#23232b]'} px-3 py-2">
+                    <div class="absolute inset-y-0 left-0 bg-amber-400/25 transition-all" style="width:${pct}%"></div>
+                    <div class="relative flex items-center justify-between text-xs font-semibold">
+                      <span>${voted ? '✓ ' : ''}${escapeHtml(o.text)}</span>
+                      <span class="text-[11px] text-slate-500 dark:text-slate-300">${cnt} (${pct}%)</span>
+                    </div>
+                  </button>`;
+              }).join('')}
+            </div>
+            <div class="text-[10px] text-slate-400">Tổng lượt chọn: ${total}</div>
+          </div>`;
+      }).join('');
+
+      openModal('Bình chọn', `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-xs text-slate-500 dark:text-slate-400">Mọi người đều có thể tham gia bình chọn. Giáo viên/Admin tạo câu hỏi mới tối đa 6 lựa chọn.</p>
+            ${lvIsHost() ? `<button type="button" onclick="lvTogglePollForm('${roomId}')" class="shrink-0 px-4 py-1.5 rounded-full bg-amber-300 hover:bg-amber-400 text-slate-900 text-xs font-extrabold">${LV_STATE.pollFormOpen ? 'Ẩn biểu mẫu' : 'Hiện biểu mẫu'}</button>` : ''}
+          </div>
+          ${lvIsHost() && LV_STATE.pollFormOpen ? `
+            <form onsubmit="lvPublishPoll(event,'${roomId}')" class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#18181d] space-y-3">
+              <div>
+                <label class="block text-xs font-bold mb-1.5">Câu hỏi bình chọn</label>
+                <input id="lv-poll-question" required placeholder="Ví dụ: Chốt lịch học tuần tới vào thứ mấy?" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-[#1e1e24] border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-amber-400" />
+              </div>
+              <div class="space-y-2">
+                <label class="block text-xs font-bold">Các lựa chọn (tối đa 6)</label>
+                ${optInputs}
+              </div>
+              ${LV_STATE.pollOptionsCount < 6 ? `<button type="button" onclick="lvAddPollOption('${roomId}')" class="text-xs font-extrabold text-amber-500 hover:text-amber-400">+ Thêm lựa chọn</button>` : `<div class="text-[11px] text-slate-400">Đã đạt tối đa 6 lựa chọn.</div>`}
+              <div class="flex justify-end pt-1">
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs">Phát bình chọn</button>
+              </div>
+            </form>
+          ` : ''}
+          <div class="space-y-3">${activePollsHtml || '<div class="text-center py-6 text-xs text-slate-400">Chưa có bình chọn nào đang mở.</div>'}</div>
+        </div>
+      `, 'max-w-lg');
+    }
+
+    function lvTogglePollForm(roomId) {
+      LV_STATE.pollFormOpen = !LV_STATE.pollFormOpen;
+      lvOpenPollModal(roomId);
+    }
+
+    function lvAddPollOption(roomId) {
+      if (LV_STATE.pollOptionsCount < 6) LV_STATE.pollOptionsCount++;
+      lvOpenPollModal(roomId);
+    }
+
+    function lvRemovePollOption(roomId) {
+      if (LV_STATE.pollOptionsCount > 2) LV_STATE.pollOptionsCount--;
+      lvOpenPollModal(roomId);
+    }
+
+    function lvPublishPoll(e, roomId) {
+      e.preventDefault();
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      const question = (document.getElementById('lv-poll-question')?.value || '').trim();
+      const opts = Array.from(document.querySelectorAll('.lv-poll-opt')).map(el => el.value.trim()).filter(Boolean).slice(0, 6);
+      if (!question || opts.length < 2) {
+        showToast('Nhập câu hỏi và ít nhất 2 lựa chọn!', 'warning');
+        return;
+      }
+      const newPoll = {
+        id: 'poll_' + Date.now(),
+        question,
+        options: opts.map(t => ({ text: t, votes: [] })),
+        createdAt: Date.now(),
+        createdBy: currentUser?.name || 'Admin'
+      };
+      room.polls.push(newPoll);
+      room.poll = newPoll;
+      LV_STATE.pollOptionsCount = 2;
+      saveDB();
+      showToast('Đã phát bình chọn tới phòng Live!', 'success');
+      lvOpenPollModal(roomId);
+    }
+
+    function lvVotePoll(roomId, pollId, optIdx) {
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room || !currentUser) return;
+      const poll = (room.polls || []).find(p => p.id === pollId);
+      if (!poll) return;
+      poll.options.forEach(o => { o.votes = (o.votes || []).filter(id => id !== currentUser.id); });
+      if (poll.options[optIdx]) poll.options[optIdx].votes.push(currentUser.id);
+      room.poll = poll;
+      saveDB();
+      lvOpenPollModal(roomId);
+    }
+
+    function lvDeletePoll(roomId, pollId) {
+      if (!lvIsHost()) return;
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) return;
+      room.polls = (room.polls || []).filter(p => p.id !== pollId);
+      room.poll = room.polls.length ? room.polls[room.polls.length - 1] : null;
+      saveDB();
+      lvOpenPollModal(roomId);
+    }
+
+    // ---------- Upgrade Create Live Room Modal to support VDO.Ninja ----------
+    const _origOpenCreateLiveRoomModal_v26 = window.openCreateLiveRoomModal;
+    window.openCreateLiveRoomModal = function() {
+      const students = (DB.users || []).filter(u => u.role === 'student');
+      const randCode = lvGenCode('edu');
+      openModal('Tạo Phòng Live Mới (Tối ưu băng thông 0đ)', `
+        <form onsubmit="saveNewLiveRoom(event)" class="space-y-3.5 text-xs">
+          <div>
+            <label class="block font-bold text-slate-500 uppercase mb-1">Tên buổi Livestream</label>
+            <input id="live-new-title" required placeholder="VD: Live Chữa Đề Thi Thử..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block font-bold text-slate-500 uppercase mb-1">Nền tảng phát</label>
+              <select id="live-new-plat" onchange="const isV=this.value==='VDO.Ninja';document.getElementById('lv-new-vdo-wrap').classList.toggle('hidden',!isV);document.getElementById('lv-new-url-wrap').classList.toggle('hidden',isV);document.getElementById('live-new-url').required=!isV;" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
+                <option value="VDO.Ninja" selected>VDO.Ninja (0đ · Khuyên dùng)</option>
+                <option value="Embed">Link nhúng ngoài (Embed URL)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-500 uppercase mb-1">Trạng thái ban đầu</label>
+              <select id="live-new-status" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
+                <option value="live">Đang diễn ra</option>
+                <option value="upcoming">Sắp diễn ra (Chat chờ)</option>
+                <option value="ended">Kết thúc</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-500 uppercase mb-1">Thời gian</label>
+              <input id="live-new-time" required value="20h00 Tối Nay" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+            </div>
+          </div>
+          <div id="lv-new-vdo-wrap" class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
+            <div>
+              <label class="block font-bold text-amber-800 dark:text-amber-200 uppercase mb-1">Mã phòng VDO.Ninja</label>
+              <input id="live-new-vdo-code" value="${randCode}" class="w-full px-3 py-2 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block font-bold text-amber-800 dark:text-amber-200 uppercase mb-1">Chất lượng tối đa (VNPT 180k)</label>
+              <select id="live-new-vdo-res" class="w-full px-3 py-2 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700 text-xs">
+                <option value="480p">480p Siêu nhẹ (~650 kbps)</option>
+                <option value="720p" selected>720p Khuyên dùng (~1200 kbps)</option>
+                <option value="1080p">1080p HD (~2200 kbps)</option>
+              </select>
+            </div>
+          </div>
+          <div id="lv-new-url-wrap" class="hidden">
+            <label class="block font-bold text-slate-500 uppercase mb-1">Đường dẫn nhúng (Embed URL)</label>
+            <input id="live-new-url" placeholder="https://..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-500 uppercase mb-1">Link ảnh bìa phòng Live (tùy chọn)</label>
+            <input id="live-new-thumb" type="url" placeholder="https://.../anh-bia-live.jpg" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-500 uppercase mb-1">Tài liệu đính kèm buổi Live (mở trực tiếp trong web)</label>
+            <input id="live-new-doc" placeholder="https://docs.google.com/... hoặc link PDF" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+          </div>
+          <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 space-y-2">
+            <label class="block font-bold text-slate-500 uppercase">Phân quyền xem phòng Live:</label>
+            <div class="flex flex-wrap gap-3">
+              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="course" checked onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Theo Khóa học lớn</label>
+              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="selected" onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Cấp riêng học sinh</label>
+              <label class="flex items-center gap-1.5 font-semibold"><input type="radio" name="new_live_vis" value="all" onchange="document.getElementById('new-live-st-box').classList.toggle('hidden', this.value!=='selected');document.getElementById('new-live-c-box').classList.toggle('hidden', this.value!=='course')" /> Tất cả học sinh</label>
+            </div>
+            <div id="new-live-st-box" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-28 overflow-y-auto pt-1">
+              ${students.map(s => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="new_live_st" value="${s.id}" class="accent-amber-500" /><span class="truncate">${escapeHtml(s.name)}</span></label>`).join('')}
+            </div>
+            <div id="new-live-c-box" class="grid grid-cols-1 gap-1.5 max-h-28 overflow-y-auto pt-1">
+              ${(DB.courses || []).map(c => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="new_live_course" value="${c.id}" class="accent-emerald-600" /><span class="truncate">${escapeHtml(c.title)}</span></label>`).join('')}
+            </div>
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-extrabold text-sm">Mở Phòng Live</button>
+        </form>
+      `, 'max-w-lg');
+    };
+
+    window.saveNewLiveRoom = function(e) {
+      e.preventDefault();
+      const plat = document.getElementById('live-new-plat')?.value || 'VDO.Ninja';
+      const isVdo = plat === 'VDO.Ninja';
+      const vdoCode = (document.getElementById('live-new-vdo-code')?.value || lvGenCode('edu')).trim();
+      const vdoRes = document.getElementById('live-new-vdo-res')?.value || '720p';
+      const docUrl = (document.getElementById('live-new-doc')?.value || '').trim();
+      const visMode = document.querySelector('input[name="new_live_vis"]:checked')?.value || 'all';
+      const allowedStudentIds = visMode === 'selected' ? Array.from(document.querySelectorAll('input[name="new_live_st"]:checked')).map(el => el.value) : [];
+      const allowedCourseIds = visMode === 'course' ? Array.from(document.querySelectorAll('input[name="new_live_course"]:checked')).map(el => el.value) : [];
+      const newRoom = {
+        id: 'live_' + Date.now(),
+        title: document.getElementById('live-new-title').value.trim(),
+        host: currentUser?.name || 'Admin',
+        subject: 'Lớp Học Trực Tuyến',
+        scheduleTime: document.getElementById('live-new-time').value.trim(),
+        thumbnail: document.getElementById('live-new-thumb')?.value.trim() || 'https://images.unsplash.com/photo-1588702547919-26089e690ecc?auto=format&fit=crop&w=800&q=80',
+        platform: plat,
+        mode: isVdo ? 'vdoninja' : 'embed',
+        vdoRoomCode: isVdo ? vdoCode : '',
+        vdoRes,
+        vdoMaxBitrate: LV_QUALITY_PRESETS[vdoRes]?.bitrateKbps || 1200,
+        vdoMaxFps: LV_QUALITY_PRESETS[vdoRes]?.fps || 30,
+        embedUrl: isVdo ? `https://vdo.ninja/?view=${encodeURIComponent(vdoCode)}&room=${encodeURIComponent(vdoCode)}&cleanoutput&autoplay` : (document.getElementById('live-new-url')?.value || '').trim(),
+        quality: vdoRes,
+        status: document.getElementById('live-new-status').value,
+        visibility: visMode,
+        allowedStudentIds,
+        allowedCourseIds,
+        approvalRequired: false,
+        pendingParticipants: [],
+        kickedUserIds: [],
+        allowStudentChat: true,
+        chatVisibility: 'all',
+        allowStudentMic: true,
+        allowStudentCam: false,
+        allowStudentRecord: false,
+        blockThirdPartyCapture: true,
+        onStageUserIds: [],
+        pinnedMessageId: null,
+        mediaRequests: {},
+        participants: [],
+        attachedDocs: docUrl ? [{ title: 'Tài liệu buổi Live', url: docUrl }] : [],
+        messages: [{ id: 'm_' + Date.now(), userId: currentUser?.id || 'sys', user: currentUser?.name || 'Admin', role: 'admin', text: 'Phòng Live đã được mở!', time: 'Vừa xong', reactions: {} }],
+        polls: [],
+        poll: null,
+        reactions: []
+      };
+      DB.liveRooms.unshift(newRoom);
+      saveDB();
+      closeModal();
+      showToast('Đã tạo phòng Live mới thành công!', 'success');
+      navigateTo(`#/live/${newRoom.id}`);
+    };
+
+    // ---------- Enhanced Live Room Detail View (#/live/<roomId>) ----------
+    const _origRenderLivePage_v26 = renderLivePage;
+    renderLivePage = function(container, routeParts = []) {
+      const roomId = routeParts?.[0] || null;
+      if (!roomId) {
+        LV_STATE.currentRoomId = null;
+        _origRenderLivePage_v26(container, routeParts);
+        return;
+      }
+
+      const room = lvEnsureRoomDefaults(lvGetRoom(roomId));
+      if (!room) {
+        container.innerHTML = `<div class="max-w-xl mx-auto p-10 text-center bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 soft-card"><i class="fa-solid fa-video-slash text-4xl text-slate-400 mb-3"></i><h2 class="text-lg font-extrabold">Không tìm thấy phòng Live</h2><button onclick="navigateTo('#/live')" class="mt-4 px-5 py-2.5 rounded-xl bg-amber-500 text-white text-sm font-bold">Về danh sách phòng Live</button></div>`;
+        return;
+      }
+
+      LV_STATE.currentRoomId = roomId;
+      const isHost = lvIsHost();
+
+      if (!isHost && typeof isStudentAuthorizedForLive === 'function' && !isStudentAuthorizedForLive(currentUser, room)) {
+        container.innerHTML = `<div class="max-w-xl mx-auto p-10 text-center bg-white dark:bg-slate-900 rounded-3xl border border-amber-200 dark:border-amber-900 soft-card"><i class="fa-solid fa-lock text-4xl text-amber-500 mb-3"></i><h2 class="text-lg font-extrabold">Bạn chưa được cấp quyền vào phòng Live này</h2><button onclick="navigateTo('#/live')" class="mt-4 px-5 py-2.5 rounded-xl bg-amber-500 text-white text-sm font-bold">Quay lại</button></div>`;
+        return;
+      }
+
+      if (!isHost && room.kickedUserIds.includes(currentUser?.id)) {
+        container.innerHTML = `<div class="max-w-xl mx-auto p-10 text-center bg-white dark:bg-slate-900 rounded-3xl border border-rose-200 dark:border-rose-900 soft-card"><i class="fa-solid fa-ban text-5xl text-rose-500 mb-4"></i><h2 class="text-xl font-extrabold text-rose-600">Bạn đã bị mời ra khỏi phòng Live này</h2><button onclick="navigateTo('#/live')" class="mt-5 px-5 py-2.5 rounded-xl bg-amber-500 text-white text-sm font-bold">Quay lại danh sách Live</button></div>`;
+        return;
+      }
+
+      lvEnsurePresence(room);
+
+      if (!isHost && room.approvalRequired && !room.participants.find(p => p.userId === currentUser?.id)) {
+        container.innerHTML = `<div class="max-w-xl mx-auto p-10 text-center bg-white dark:bg-slate-900 rounded-3xl border border-amber-200 dark:border-amber-900 soft-card space-y-3"><div class="w-14 h-14 mx-auto rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 flex items-center justify-center text-2xl"><i class="fa-solid fa-hourglass-half"></i></div><h2 class="text-xl font-extrabold">Đang chờ Giáo viên / Admin duyệt vào phòng</h2><p class="text-xs text-slate-500">Yêu cầu của bạn đã được gửi. Vui lòng bấm làm mới sau ít giây.</p><div class="flex justify-center gap-2 pt-2"><button onclick="handleRoute()" class="px-5 py-2.5 rounded-xl bg-amber-500 text-white text-xs font-bold">Kiểm tra lại</button><button onclick="navigateTo('#/live')" class="px-5 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-xs font-bold">Quay lại</button></div></div>`;
+        return;
+      }
+
+      const stageUrl = lvResolveStageUrl(room);
+      const qPreset = LV_QUALITY_PRESETS[LV_STATE.recQuality] || LV_QUALITY_PRESETS['720p'];
+      const isHandRaised = room.raisedHands.some(h => h.userId === currentUser?.id);
+      const isOnStage = room.onStageUserIds.includes(currentUser?.id);
+      const myReq = room.mediaRequests[currentUser?.id] || {};
+      const pinnedMsg = room.pinnedMessageId ? room.messages.find(m => m.id === room.pinnedMessageId) : null;
+      const statusBadge = room.status === 'live'
+        ? '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-500 text-[11px] font-extrabold"><span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>Đang phát</span>'
+        : room.status === 'upcoming'
+        ? '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-500 text-[11px] font-extrabold">Sắp diễn ra</span>'
+        : '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-500/20 text-slate-400 text-[11px] font-extrabold">Đã kết thúc</span>';
+
+      // Enforce chat visibility
+      const visibleMsgs = room.messages.filter(m => {
+        if (isHost) return true;
+        if (room.chatVisibility === 'disabled') return false;
+        if (room.chatVisibility === 'host_only') {
+          return m.role === 'admin' || m.role === 'teacher' || m.userId === currentUser?.id;
+        }
+        return true;
+      });
+
+      const chatHtml = visibleMsgs.length ? visibleMsgs.map(m => {
+        const avatar = (typeof getUserAvatarUrl === 'function') ? getUserAvatarUrl(m.userId || m.user, m.user) : '';
+        const isOwner = m.userId === currentUser?.id;
+        const msgReacts = m.reactions && typeof m.reactions === 'object' ? Object.entries(m.reactions).map(([em, ids]) => `
+          <button type="button" onclick="lvReactMessage('${roomId}','${m.id}','${em}')" class="px-1.5 py-0.5 rounded-full text-[10px] border ${(ids||[]).includes(currentUser?.id)?'border-amber-400 bg-amber-500/15':'border-slate-200 dark:border-slate-700'}">${em} ${(ids||[]).length}</button>
+        `).join('') : '';
+        return `
+          <div class="group flex items-start gap-2.5 px-1 py-1.5 rounded-xl hover:bg-slate-100/80 dark:hover:bg-white/5 transition">
+            ${avatar ? `<img src="${escapeHtml(avatar)}" class="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5 bg-amber-100" />` : `<div class="w-7 h-7 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">${escapeHtml((m.user||'U').slice(0,2).toUpperCase())}</div>`}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0 flex items-center gap-1.5">
+                  <span class="text-[11px] font-extrabold truncate ${(m.role==='admin'||m.role==='teacher')?'text-amber-600 dark:text-amber-400':'text-sky-600 dark:text-sky-400'}">${escapeHtml(m.user || 'Người dùng')}</span>
+                  ${(m.role==='admin'||m.role==='teacher') ? '<span class="px-1 py-0 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 text-[9px] font-bold">GV</span>' : ''}
+                  <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(m.time || '')}</span>
+                </div>
+                <div class="hidden group-hover:flex items-center gap-1 text-[10px] text-slate-400 shrink-0">
+                  <button type="button" onclick="lvSetReply('${m.id}','${escapeHtml(String(m.user||'').replace(/'/g,''))}','${escapeHtml(String(m.text||'').replace(/'/g,''))}')" title="Trả lời" class="hover:text-amber-500"><i class="fa-solid fa-reply"></i></button>
+                  <button type="button" onclick="lvReactMessage('${roomId}','${m.id}','❤️')" title="Thả tim" class="hover:text-rose-500"><i class="fa-regular fa-face-smile"></i></button>
+                  ${isHost ? `<button type="button" onclick="lvPinMessage('${roomId}','${m.id}')" title="Ghim tin nhắn" class="${room.pinnedMessageId===m.id?'text-amber-500':''} hover:text-amber-500"><i class="fa-solid fa-thumbtack"></i></button>` : ''}
+                  ${(isHost || isOwner) ? `<button type="button" onclick="lvDeleteMessage('${roomId}','${m.id}')" title="Xóa" class="hover:text-rose-500"><i class="fa-solid fa-trash"></i></button>` : ''}
+                </div>
+              </div>
+              ${m.replyTo ? `<div class="mt-0.5 mb-1 pl-2 border-l-2 border-amber-400 text-[10px] text-slate-500 dark:text-slate-400 truncate">Trả lời <b>${escapeHtml(m.replyTo.user)}</b>: ${escapeHtml(m.replyTo.text)}</div>` : ''}
+              <div class="inline-block mt-0.5 px-2.5 py-1.5 rounded-2xl bg-slate-100 dark:bg-[#1f2937] text-xs text-slate-800 dark:text-slate-100 break-words">${escapeHtml(m.text || '')}</div>
+              ${msgReacts ? `<div class="flex flex-wrap gap-1 mt-1">${msgReacts}</div>` : ''}
+            </div>
+          </div>`;
+      }).join('') : `<div class="text-center py-10 text-xs text-slate-400">${room.chatVisibility==='disabled'?'Chat đang tạm tắt bởi Giáo viên/Admin.':room.chatVisibility==='host_only'&&!isHost?'Chế độ chỉ riêng tư: chỉ bạn và Giáo viên thấy tin nhắn của bạn.':'Hãy gửi lời chào đầu tiên vào lớp học!'}</div>`;
+
+      const docs = room.attachedDocs || [];
+      const activeDoc = docs[LV_STATE.activeDocIdx] || docs[0] || null;
+      const docEmbedUrl = activeDoc ? lvFormatDocEmbedUrl(activeDoc.url) : '';
+
+      const onStageBanner = room.onStageUserIds.length ? `
+        <div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs">
+          <span class="font-extrabold text-amber-700 dark:text-amber-300"><i class="fa-solid fa-chalkboard-user mr-1"></i>Đang lên bảng (${room.onStageUserIds.length}/3):</span>
+          ${room.onStageUserIds.map(uid => {
+            const u = (DB.users || []).find(x => x.id === uid) || room.participants.find(p => p.userId === uid);
+            return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-white font-bold text-[11px]">${escapeHtml(u?.name || 'Học sinh')}${isHost ? ` <button onclick="lvToggleOnStage('${roomId}','${uid}')" class="hover:text-amber-100 ml-0.5">×</button>` : ''}</span>`;
+          }).join('')}
+        </div>` : '';
+
+      const mediaReqAlert = (!isHost && (myReq.reqMic || myReq.reqCam)) ? `
+        <div class="px-4 py-2.5 rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-300 dark:border-sky-800 text-xs flex items-center justify-between gap-2">
+          <span class="font-bold text-sky-800 dark:text-sky-200"><i class="fa-solid fa-bell mr-1.5"></i>Giáo viên đang yêu cầu bạn bật: ${[myReq.reqMic?'Micro':'', myReq.reqCam?'Camera':''].filter(Boolean).join(' & ')}</span>
+          <div class="flex gap-1.5">
+            ${myReq.reqMic ? `<button onclick="lvToggleMyMedia('${roomId}','mic')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold">Bật Mic</button>` : ''}
+            ${myReq.reqCam ? `<button onclick="lvToggleMyMedia('${roomId}','cam')" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-bold">Bật Cam</button>` : ''}
+          </div>
+        </div>` : '';
+
+      const watermarkBg = (!isHost && room.blockThirdPartyCapture)
+        ? lvBuildWatermarkBg(`${currentUser?.name || 'Học sinh'} • ${currentUser?.email || ''} • EduMaster`)
+        : '';
+
+      const stageColCls = LV_STATE.viewMode === 'theater' ? 'lg:col-span-12' : 'lg:col-span-8 xl:col-span-9';
+      const chatColCls = LV_STATE.viewMode === 'theater' ? 'lv-theater-hide' : 'lg:col-span-4 xl:col-span-3';
+      const chatDisabled = !isHost && (!room.allowStudentChat || room.chatVisibility === 'disabled');
+
+      container.innerHTML = `
+        <div class="space-y-3">
+          <!-- Header bar đồng bộ thiết kế mới (giống layout ảnh tham chiếu) -->
+          <div class="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white px-4 py-3.5 border border-slate-700/70 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <button onclick="navigateTo('#/live')" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 transition" title="Quay lại">
+                <i class="fa-solid fa-arrow-left text-sm"></i>
+              </button>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h1 class="text-sm sm:text-base font-extrabold truncate">${escapeHtml(room.title)}</h1>
+                  ${statusBadge}
+                  ${room.mode==='vdoninja' ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">VDO.Ninja · P2P nhẹ</span>' : ''}
+                </div>
+                <p class="text-[11px] text-slate-300 mt-0.5 truncate">GV: ${escapeHtml(room.host || 'EduMaster')} · ${escapeHtml(room.scheduleTime || '')} · ${room.participants.length} học sinh trong phòng</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 flex-wrap">
+              ${isHost ? `<button onclick="lvOpenOrganizerModal('${roomId}')" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold flex items-center gap-1.5 shadow"><i class="fa-solid fa-sliders"></i>Quản lý phòng${room.pendingParticipants.length?` (${room.pendingParticipants.length})`:''}</button>` : ''}
+              <button onclick="lvReloadStream('${roomId}')" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold flex items-center gap-1.5"><i class="fa-solid fa-rotate-right"></i>Kết nối lại</button>
+            </div>
+          </div>
+
+          ${mediaReqAlert}
+          ${onStageBanner}
+
+          <!-- Thanh điều khiển trên khung Live -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <i class="fa-solid fa-gauge-high text-amber-500"></i>
+                <select onchange="lvSetRecQuality(this.value,'${roomId}')" class="bg-transparent font-bold focus:outline-none text-xs">
+                  <option value="1080p" ${LV_STATE.recQuality==='1080p'?'selected':''}>1080p (~2.2 Mbps · 2.97GB/3h)</option>
+                  <option value="720p" ${LV_STATE.recQuality==='720p'?'selected':''}>720p (~1.2 Mbps · 1.62GB/3h)</option>
+                  <option value="480p" ${LV_STATE.recQuality==='480p'?'selected':''}>480p (~0.65 Mbps · 0.88GB/3h)</option>
+                </select>
+              </div>
+              <button onclick="toggleRaiseHand('${roomId}')" class="px-4 py-2 rounded-xl font-extrabold flex items-center gap-2 transition ${isHandRaised ? 'bg-amber-500 text-white shadow' : 'bg-blue-600/90 hover:bg-blue-600 text-white'}">
+                <i class="fa-regular fa-hand"></i><span>${isHandRaised ? 'Hạ tay' : isOnStage ? 'Đang trên bảng' : 'Giơ tay lên bảng'}</span>
+              </button>
+              <button onclick="lvToggleMyMedia('${roomId}','mic')" title="Bật/Tắt Micro" class="w-9 h-9 rounded-xl border font-bold flex items-center justify-center ${LV_STATE.localMicOn ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'}"><i class="fa-solid fa-microphone${LV_STATE.localMicOn?'':'-slash'}"></i></button>
+              <button onclick="lvToggleMyMedia('${roomId}','cam')" title="Bật/Tắt Camera" class="w-9 h-9 rounded-xl border font-bold flex items-center justify-center ${LV_STATE.localCamOn ? 'bg-sky-600 text-white border-sky-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'}"><i class="fa-solid fa-video${LV_STATE.localCamOn?'':'-slash'}"></i></button>
+              <button onclick="lvOpenPollModal('${roomId}')" class="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold hover:border-amber-400 flex items-center gap-1.5"><i class="fa-solid fa-square-poll-vertical text-amber-500"></i>Bình chọn${room.polls.length?` (${room.polls.length})`:''}</button>
+              <button onclick="lvToggleDocsPanel()" class="px-3 py-2 rounded-xl border font-bold flex items-center gap-1.5 ${LV_STATE.showDocs ? 'bg-amber-500 text-white border-amber-500' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'}"><i class="fa-regular fa-file-lines"></i>Tài liệu${docs.length?` (${docs.length})`:''}</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${(!isHost && !room.allowStudentRecord) ? `
+                <button type="button" disabled title="Giáo viên/Admin đã khóa quyền ghi hình đối với học sinh" class="px-3 py-2 rounded-xl font-bold flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed">
+                  <i class="fa-solid fa-lock"></i><span>Đã khóa ghi</span>
+                </button>
+              ` : `
+                <button onclick="lvToggleLocalRecording('${roomId}')" class="px-3 py-2 rounded-xl font-bold flex items-center gap-1.5 ${LV_STATE.isRecording ? 'bg-rose-600 text-white animate-pulse' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'}">
+                  <i class="fa-solid fa-record-vinyl"></i><span>${LV_STATE.isRecording ? 'Đang ghi <span id="lv-rec-elapsed">00:00:00</span>' : 'Ghi 1080p'}</span>
+                </button>
+              `}
+              <button onclick="lvToggleViewMode()" title="Đổi chế độ xem (Ẩn/Hiện Chat)" class="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"><i class="fa-solid ${LV_STATE.viewMode==='theater'?'fa-table-columns':'fa-expand'}"></i></button>
+              <button onclick="lvTogglePiP()" title="Hình trong hình (PiP)" class="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"><i class="fa-solid fa-clone"></i></button>
+              <button onclick="lvToggleFullscreen()" title="Toàn màn hình" class="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"><i class="fa-solid fa-maximize"></i></button>
+            </div>
+          </div>
+
+          <!-- Bố cục chính: Khung Live LỚN hơn bên trái + Khung Chat vừa phải bên phải -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div class="${stageColCls} flex flex-col gap-3 min-w-0">
+              <div id="lv-stage-box" class="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-lg aspect-video ${!isHost && room.blockThirdPartyCapture ? 'lv-stage-protected' : ''}" ${!isHost && room.blockThirdPartyCapture ? 'oncontextmenu="return false;"' : ''}>
+                ${room.status === 'ended' && !stageUrl ? `
+                  <div class="absolute inset-0 flex flex-col items-center justify-center text-center text-white p-6">
+                    <div class="w-12 h-12 rounded-full border-2 border-slate-500 flex items-center justify-center mb-3 text-slate-300"><i class="fa-solid fa-check text-xl"></i></div>
+                    <div class="text-xl font-extrabold">Buổi học đã kết thúc</div>
+                    <p class="text-xs text-slate-400 mt-1 max-w-sm">Xem bản ghi hoặc tài liệu đính kèm bên dưới, hoặc quay về lịch học để tiếp tục.</p>
+                    <button onclick="navigateTo('#/home')" class="mt-4 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold">Về lịch học</button>
+                  </div>
+                ` : stageUrl ? `
+                  <iframe id="lv-stage-iframe" src="${escapeHtml(stageUrl)}" class="w-full h-full border-0" allow="camera; microphone; display-capture; autoplay; clipboard-write; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+                ` : `
+                  <div class="absolute inset-0 flex flex-col items-center justify-center text-center text-white p-6">
+                    <i class="fa-solid fa-tower-broadcast text-4xl text-amber-400 mb-3"></i>
+                    <div class="text-lg font-extrabold">Phòng Live chưa gắn nguồn phát</div>
+                    <p class="text-xs text-slate-400 mt-1 max-w-sm">${isHost ? 'Bấm “Quản lý phòng” để cấu hình mã phòng VDO.Ninja (0đ, nhẹ băng thông) hoặc dán link nhúng.' : 'Chờ Giáo viên mở luồng phát trực tiếp...'}</p>
+                    ${isHost ? `<button onclick="lvOpenOrganizerModal('${roomId}')" class="mt-4 px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold">Mở cấu hình nguồn phát</button>` : ''}
+                  </div>
+                `}
+
+                <!-- Floating reactions layer -->
+                <div id="lv-emoji-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-40"></div>
+
+                <!-- Dynamic student watermark overlay -->
+                ${watermarkBg ? `<div class="lv-watermark-layer" style="background-image:${watermarkBg}"></div>` : ''}
+
+                <!-- Anti-capture shield when tab loses focus -->
+                ${(!isHost && room.blockThirdPartyCapture && LV_STATE.shieldActive) ? `
+                  <div class="lv-capture-shield">
+                    <div class="space-y-2 max-w-sm">
+                      <i class="fa-solid fa-shield-halved text-3xl text-amber-400"></i>
+                      <div class="font-extrabold text-base">Đã tạm che màn hình để bảo vệ bản quyền</div>
+                      <p class="text-xs text-slate-300">Giáo viên đã bật chế độ hạn chế ứng dụng thứ 3 thu/phát lại màn hình. Bấm vào cửa sổ học để tiếp tục.</p>
+                    </div>
+                  </div>
+                ` : ''}
+
+                <!-- Mini reaction bar bottom-left -->
+                <div class="absolute bottom-3 left-3 z-40 flex items-center gap-1 bg-slate-900/75 backdrop-blur px-2 py-1 rounded-full border border-white/10">
+                  ${['❤️','👏','🔥','👍','😮','😂'].map(em => `<button type="button" onclick="lvSendReaction('${roomId}','${em}')" class="w-7 h-7 rounded-full hover:bg-white/15 text-sm transition">${em}</button>`).join('')}
+                </div>
+              </div>
+
+              <!-- Ghi chú băng thông phía máy học sinh -->
+              <div class="px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                <span><i class="fa-solid fa-bolt text-amber-500 mr-1"></i>Phát & ghi bằng <b>băng thông máy học sinh</b> (không tốn dung lượng lưu trữ của web/Admin).</span>
+                <span class="font-bold text-slate-700 dark:text-slate-200">Ước tính: ${qPreset.bitrateKbps} kbps ≈ ${qPreset.estMbPerMin} MB/phút (${qPreset.estGbPer3h} GB / 3 giờ)</span>
+              </div>
+
+              <!-- Khung Tài Liệu đính kèm (xem trực tiếp trong web song song với Live) -->
+              ${LV_STATE.showDocs ? `
+                <section class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+                  <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="text-xs font-extrabold mr-1"><i class="fa-regular fa-file-lines text-amber-500 mr-1"></i>Tài liệu buổi học:</span>
+                      ${docs.map((d, idx) => `
+                        <span class="inline-flex items-center rounded-lg overflow-hidden border ${idx===LV_STATE.activeDocIdx?'border-amber-500 bg-amber-500 text-white':'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'}">
+                          <button type="button" onclick="lvToggleDocsPanel(${idx})" class="px-2.5 py-1 text-[11px] font-bold truncate max-w-[160px]">${escapeHtml(d.title || 'Tài liệu ' + (idx+1))}</button>
+                          ${isHost ? `<button type="button" onclick="lvRemoveDoc('${roomId}',${idx})" class="px-1.5 py-1 text-[10px] hover:bg-rose-600 hover:text-white">×</button>` : ''}
+                        </span>
+                      `).join('')}
+                    </div>
+                    <button onclick="lvToggleDocsPanel()" class="text-xs text-slate-400 hover:text-slate-600 font-bold">Ẩn khung</button>
+                  </div>
+                  ${isHost ? `
+                    <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2 bg-amber-50/40 dark:bg-amber-950/10">
+                      <input id="lv-new-doc-title" placeholder="Tên tài liệu (VD: Đề thi thử số 1)" class="sm:w-1/3 px-3 py-1.5 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700 text-xs"/>
+                      <input id="lv-new-doc-url" placeholder="Dán link PDF / Google Docs / Drive..." class="flex-1 px-3 py-1.5 rounded-lg border bg-white dark:bg-slate-800 dark:border-slate-700 text-xs"/>
+                      <button onclick="lvAddDoc('${roomId}')" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shrink-0">+ Gắn tài liệu</button>
+                    </div>
+                  ` : ''}
+                  ${activeDoc && docEmbedUrl ? `
+                    <div class="h-[460px] bg-slate-100 dark:bg-slate-950 relative">
+                      <iframe src="${escapeHtml(docEmbedUrl)}" class="w-full h-full border-0" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"></iframe>
+                    </div>
+                  ` : `<div class="p-8 text-center text-xs text-slate-400">Chưa có tài liệu nào được gắn vào phòng học này.</div>`}
+                </section>
+              ` : ''}
+            </div>
+
+            <!-- Khung Chat vừa phải bên phải -->
+            <aside class="${chatColCls} rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col h-[520px] lg:h-[calc(100vh-230px)] lg:min-h-[520px] max-h-[760px]">
+              <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <i class="fa-regular fa-comment-dots text-sky-500"></i>
+                  <span class="text-sm font-extrabold">Chat</span>
+                  ${room.chatVisibility==='host_only' ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 text-[9px] font-bold">Riêng tư</span>' : room.chatVisibility==='disabled' ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-500 text-[9px] font-bold">Đã tắt</span>' : ''}
+                </div>
+                <span class="text-[11px] text-slate-400 font-semibold">${visibleMsgs.length} tin</span>
+              </div>
+
+              ${pinnedMsg ? `
+                <div class="px-3 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900 flex items-start gap-2 text-[11px]">
+                  <i class="fa-solid fa-thumbtack text-amber-500 mt-0.5"></i>
+                  <div class="min-w-0 flex-1">
+                    <span class="font-extrabold text-amber-700 dark:text-amber-300">${escapeHtml(pinnedMsg.user)}:</span>
+                    <span class="text-slate-700 dark:text-slate-200"> ${escapeHtml(pinnedMsg.text)}</span>
+                  </div>
+                  ${isHost ? `<button onclick="lvPinMessage('${roomId}','${pinnedMsg.id}')" class="text-slate-400 hover:text-rose-500">×</button>` : ''}
+                </div>
+              ` : ''}
+
+              <div class="flex-1 overflow-y-auto px-3 py-2.5 space-y-1 lv-chat-scroll" id="lv-chat-list">
+                ${chatHtml}
+              </div>
+
+              <div class="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                ${LV_STATE.replyTo ? `
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-[10px] text-amber-800 dark:text-amber-200">
+                    <span class="truncate">Đang trả lời <b>${escapeHtml(LV_STATE.replyTo.user)}</b>: ${escapeHtml(LV_STATE.replyTo.text)}</span>
+                    <button type="button" onclick="lvClearReply()" class="font-bold ml-2">×</button>
+                  </div>
+                ` : ''}
+                <form onsubmit="lvSendChat(event,'${roomId}')" class="flex items-center gap-2">
+                  <input id="lv-chat-input" type="text" ${chatDisabled?'disabled':''} placeholder="${chatDisabled?'Chat đang bị khóa...':'Nhập tin nhắn...'}" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:border-amber-400 disabled:opacity-50" />
+                  <button type="submit" ${chatDisabled?'disabled':''} class="w-9 h-9 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white flex items-center justify-center shrink-0 transition"><i class="fa-regular fa-paper-plane text-xs"></i></button>
+                </form>
+              </div>
+            </aside>
+          </div>
+        </div>
+      `;
+
+      // Scroll chat to bottom
+      const cl = document.getElementById('lv-chat-list');
+      if (cl) cl.scrollTop = cl.scrollHeight;
+    };
+
+    // Anti-capture focus shield listeners for students
+    function lvSyncShield(active) {
+      if (!LV_STATE.currentRoomId || lvIsHost()) return;
+      const room = lvGetRoom(LV_STATE.currentRoomId);
+      if (!room || !room.blockThirdPartyCapture) return;
+      if (LV_STATE.shieldActive === active) return;
+      LV_STATE.shieldActive = active;
+      const box = document.getElementById('lv-stage-box');
+      if (!box) return;
+      let shield = document.getElementById('lv-capture-shield-node');
+      if (active) {
+        if (!shield) {
+          shield = document.createElement('div');
+          shield.id = 'lv-capture-shield-node';
+          shield.className = 'lv-capture-shield';
+          shield.innerHTML = '<div class="space-y-2 max-w-sm"><i class="fa-solid fa-shield-halved text-3xl text-amber-400"></i><div class="font-extrabold text-base">Đã tạm che màn hình để bảo vệ bản quyền</div><p class="text-xs text-slate-300">Giáo viên đã bật chế độ hạn chế ứng dụng thứ 3 thu/phát lại màn hình. Bấm quay lại cửa sổ học để tiếp tục.</p></div>';
+          box.appendChild(shield);
+        }
+      } else if (shield) {
+        shield.remove();
+      }
+    }
+    document.addEventListener('visibilitychange', () => lvSyncShield(document.hidden));
+    window.addEventListener('blur', () => lvSyncShield(true));
+    window.addEventListener('focus', () => lvSyncShield(false));
+
+    // Export Live v2026 handlers on window
+    Object.assign(window, {
+      lvSendReaction, lvSetRecQuality, lvToggleViewMode, lvToggleDocsPanel,
+      lvTogglePiP, lvToggleFullscreen, lvReloadStream, lvToggleLocalRecording,
+      lvToggleMyMedia, lvSetReply, lvClearReply, lvSendChat,
+      lvPinMessage, lvReactMessage, lvDeleteMessage,
+      lvOpenOrganizerModal, lvUpdatePerm, lvApproveStudent, lvInviteStudent,
+      lvKickStudent, lvUnkickStudent, lvToggleOnStage, lvCallRandomToBoard,
+      lvRequestStudentMedia, lvAddDoc, lvRemoveDoc, lvSaveStreamSettings,
+      lvOpenPollModal, lvTogglePollForm, lvAddPollOption, lvRemovePollOption,
+      lvPublishPoll, lvVotePoll, lvDeletePoll
     });
 
   </script>
