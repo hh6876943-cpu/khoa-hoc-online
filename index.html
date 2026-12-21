@@ -2583,7 +2583,7 @@
     .em-ltx-dl dd { display: inline; margin: 0; }
     .em-ltx-dl .em-ltx-dl-row { margin: 0.2em 0; }
 
-    .em-ltx-table-wrap { overflow-x: auto; margin: 0.5em 0; }
+    .em-ltx-table-wrap { overflow-x: auto; margin: 0.5em 0; white-space: normal; }
     .em-ltx-table { border-collapse: collapse; margin: 0 auto; font-size: 0.94em; background: transparent; }
     .em-ltx-table td, .em-ltx-table th { padding: 0.38em 0.72em; vertical-align: middle; line-height: 1.45; }
     .em-ltx-table-caption { text-align: center; font-size: 0.88em; font-weight: 700; color: #475569; margin-bottom: 0.3em; }
@@ -2599,7 +2599,9 @@
       width: 100%;
       line-height: 1.38;
       box-sizing: border-box;
+      white-space: normal;
     }
+    .em-ltx-list, .em-ltx-dl, .em-ltx-table { white-space: normal; }
     .em-ltx-makecell-gape {
       padding-top: var(--em-ltx-cell-gape, 4pt);
       padding-bottom: var(--em-ltx-cell-gape, 4pt);
@@ -27808,7 +27810,7 @@
                 return `
                   <button type="button" onclick="emSelectMcqV8('${escapeHtml(String(q.id))}','${letter}')" class="em-opt-card text-left flex items-center gap-3.5 p-3.5 rounded-2xl border-2 ${isSel ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'}">
                     <span class="em-opt-badge ${isSel ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 border-2 border-slate-300 dark:border-slate-600'}">${letter}</span>
-                    <span class="text-sm font-medium text-slate-800 dark:text-slate-100 leading-snug">${escapeHtml(String(optText))}</span>
+                    <span class="text-sm font-medium text-slate-800 dark:text-slate-100 leading-snug flex-1 min-w-0">${emSafeHtml(String(optText))}</span>
                   </button>
                 `;
               }).join('')}
@@ -27821,7 +27823,7 @@
             <div class="space-y-2.5 mt-4 relative z-20">
               ${['a', 'b', 'c', 'd'].map(k => `
                 <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50">
-                  <span class="text-sm font-bold text-slate-800 dark:text-slate-100">Ý ${k.toUpperCase()}: ${escapeHtml((q.options && q.options[k]) || '')}</span>
+                  <span class="text-sm font-bold text-slate-800 dark:text-slate-100 flex-1 min-w-0">Ý ${k.toUpperCase()}: ${emSafeHtml((q.options && q.options[k]) || '')}</span>
                   <div class="flex gap-2">
                     <button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Đúng')" class="px-4 py-1.5 rounded-xl text-xs font-extrabold border ${curTf[k]==='Đúng'?'bg-emerald-600 text-white border-emerald-600':'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600'}">Đúng</button>
                     <button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Sai')" class="px-4 py-1.5 rounded-xl text-xs font-extrabold border ${curTf[k]==='Sai'?'bg-rose-600 text-white border-rose-600':'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600'}">Sai</button>
@@ -27964,7 +27966,7 @@
                   <div id="em-q-canvas-wrap" class="relative rounded-2xl min-h-[160px]">
                     <canvas id="em-q-draw-canvas" data-qid="${escapeHtml(String(curQ.id))}" class="absolute inset-0 w-full h-full z-10 drawing-inactive"></canvas>
                     <div id="em-q-zoom-body" style="font-size:${EM_V8_UI.zoom}em" class="relative z-0 space-y-3 text-slate-800 dark:text-slate-100 leading-relaxed">
-                      <div class="text-sm sm:text-base font-medium whitespace-pre-line">${curQ.content ? escapeHtml(curQ.content) : escapeHtml(curQ.label || `Câu ${curIdx + 1}`)}</div>
+                      <div class="text-sm sm:text-base font-medium em-katex-preview" style="min-height:auto">${emSafeHtml(curQ.content || curQ.label || `Câu ${curIdx + 1}`)}</div>
                       ${curQ.imageUrl ? `<img src="${escapeHtml(curQ.imageUrl)}" alt="Hình minh họa" class="max-h-72 rounded-2xl border border-slate-200 dark:border-slate-700 object-contain" />` : ''}
                     </div>
                     ${renderOptionsHtml(curQ)}
@@ -28036,16 +28038,8 @@
 
       setTimeout(() => {
         emSyncDrawCanvasV8();
-        if (typeof renderMathInElement === 'function') {
-          try {
-            renderMathInElement(container, {
-              delimiters: [
-                { left: '$$', right: '$$', display: true },
-                { left: '$', right: '$', display: false }
-              ],
-              throwOnError: false
-            });
-          } catch (_) {}
+        if (typeof emRenderLatexIn === 'function') {
+          emRenderLatexIn(container);
         }
       }, 30);
     }
@@ -29102,12 +29096,12 @@
                       <i class="fa-regular fa-bookmark mr-1"></i>Lưu vào lỗi sai
                     </button>
                   </div>
-                  <div class="text-slate-800 dark:text-slate-100 whitespace-pre-line">${escapeHtml(q.content || q.label || '')}</div>
+                  <div class="text-slate-800 dark:text-slate-100 em-katex-preview" style="min-height:auto">${emSafeHtml(q.content || q.label || '')}</div>
                   <div class="flex flex-wrap gap-3 text-[11px] font-bold pt-1">
                     <span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900">Bài làm: <b>${escapeHtml(uaStr)}</b></span>
                     <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800">Đáp án đúng: <b>${escapeHtml(ansStr)}</b></span>
                   </div>
-                  ${q.explanation ? `<div class="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 text-amber-900 dark:text-amber-200"><b>Hướng dẫn chi tiết:</b> ${escapeHtml(q.explanation)}</div>` : ''}
+                  ${q.explanation ? `<div class="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 text-amber-900 dark:text-amber-200"><b>Hướng dẫn chi tiết:</b> <div class="mt-1 em-katex-preview" style="min-height:auto">${emSafeHtml(q.explanation)}</div></div>` : ''}
                   ${lessons.length ? `<div class="text-[11px] text-indigo-700 dark:text-indigo-300 font-semibold"><i class="fa-solid fa-graduation-cap mr-1"></i>Gợi ý học lại: ${lessons.map(l => typeof l === 'string' ? escapeHtml(l) : escapeHtml(l.title || '')).join(', ')}</div>` : ''}
                   ${q.videoUrl ? `<a href="${escapeHtml(q.videoUrl)}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-extrabold text-violet-600 hover:underline"><i class="fa-solid fa-circle-play"></i>Xem video bài giảng câu này</a>` : ''}
                 </div>
@@ -29116,6 +29110,7 @@
           </div>
         </div>
       `, 'max-w-4xl');
+      setTimeout(() => { if (typeof emRenderLatexIn === 'function') emRenderLatexIn(document.getElementById('global-modal-body')); }, 50);
     }
 
     function emBookmarkToErrorStats(examId, qId) {
@@ -30240,10 +30235,10 @@
                     return `
                       <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-3">
                         <div class="font-extrabold text-sm text-slate-900 dark:text-white">Câu ${idx+1}</div>
-                        <div class="text-sm whitespace-pre-line">${escapeHtml(q.content || q.label || '')}</div>
-                        ${(q.type === 'mcq' || !q.type) ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${['A','B','C','D'].map(l=>`<button type="button" onclick="emSelectMcqV8('${escapeHtml(String(q.id))}','${l}')" class="em-opt-card text-left flex items-center gap-3 p-3 rounded-2xl border-2 ${ua===l?'border-blue-500 bg-blue-50 dark:bg-blue-950/40':'border-slate-200 dark:border-slate-700'}"><span class="em-opt-badge ${ua===l?'bg-blue-500 text-white':'border-2 border-slate-300'}">${l}</span><span class="text-sm">${escapeHtml((q.options&&q.options[l])||'')}</span></button>`).join('')}</div>`
+                        <div class="text-sm em-katex-preview" style="min-height:auto">${emSafeHtml(q.content || q.label || '')}</div>
+                        ${(q.type === 'mcq' || !q.type) ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${['A','B','C','D'].map(l=>`<button type="button" onclick="emSelectMcqV8('${escapeHtml(String(q.id))}','${l}')" class="em-opt-card text-left flex items-center gap-3 p-3 rounded-2xl border-2 ${ua===l?'border-blue-500 bg-blue-50 dark:bg-blue-950/40':'border-slate-200 dark:border-slate-700'}"><span class="em-opt-badge ${ua===l?'bg-blue-500 text-white':'border-2 border-slate-300'}">${l}</span><span class="text-sm flex-1 min-w-0">${emSafeHtml((q.options&&q.options[l])||'')}</span></button>`).join('')}</div>`
                         : q.type === 'short' ? `<input value="${escapeHtml(ua??'')}" oninput="emSetShortV8('${escapeHtml(String(q.id))}', this.value)" placeholder="Nhập đáp án..." class="w-full max-w-md px-4 py-2.5 rounded-2xl border-2 bg-white dark:bg-slate-800 text-sm font-bold">`
-                        : `<div class="space-y-1.5">${['a','b','c','d'].map(k=>{const tf=(ua&&typeof ua==='object')?ua:{}; return `<div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800"><span class="text-xs font-bold">${k.toUpperCase()}) ${escapeHtml((q.options&&q.options[k])||'')}</span><div class="flex gap-1.5"><button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Đúng')" class="px-3 py-1 rounded-lg text-xs font-extrabold border ${tf[k]==='Đúng'?'bg-emerald-600 text-white':'bg-white dark:bg-slate-900'}">Đúng</button><button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Sai')" class="px-3 py-1 rounded-lg text-xs font-extrabold border ${tf[k]==='Sai'?'bg-rose-600 text-white':'bg-white dark:bg-slate-900'}">Sai</button></div></div>`;}).join('')}</div>`}
+                        : `<div class="space-y-1.5">${['a','b','c','d'].map(k=>{const tf=(ua&&typeof ua==='object')?ua:{}; return `<div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800"><span class="text-xs font-bold flex-1 min-w-0">${k.toUpperCase()}) ${emSafeHtml((q.options&&q.options[k])||'')}</span><div class="flex gap-1.5"><button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Đúng')" class="px-3 py-1 rounded-lg text-xs font-extrabold border ${tf[k]==='Đúng'?'bg-emerald-600 text-white':'bg-white dark:bg-slate-900'}">Đúng</button><button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Sai')" class="px-3 py-1 rounded-lg text-xs font-extrabold border ${tf[k]==='Sai'?'bg-rose-600 text-white':'bg-white dark:bg-slate-900'}">Sai</button></div></div>`;}).join('')}</div>`}
                       </div>
                     `;
                   }).join('')}
@@ -30252,6 +30247,7 @@
             </div>
           </div>
         `;
+        setTimeout(() => { if (typeof emRenderLatexIn === 'function') emRenderLatexIn(container); }, 30);
         return;
       }
 
@@ -30339,13 +30335,13 @@
                             <i class="fa-regular fa-bookmark mr-1"></i>Lưu vào lỗi sai
                           </button>
                         </div>
-                        <div class="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line">${escapeHtml(q.content || q.label || '')}</div>
+                        <div class="text-sm text-slate-800 dark:text-slate-100 em-katex-preview" style="min-height:auto">${emSafeHtml(q.content || q.label || '')}</div>
                         ${(q.type === 'mcq' && q.options && q.options.A && q.options.A !== 'A') ? `
                           <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                             ${['A','B','C','D'].map(l => `
                               <div class="flex items-center gap-3 p-3 rounded-2xl border-2 ${l===q.answer?'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30':l===ua?'border-rose-400 bg-rose-50 dark:bg-rose-950/30':'border-slate-200 dark:border-slate-700'}">
                                 <span class="em-opt-badge ${l===q.answer?'bg-emerald-600 text-white':l===ua?'bg-rose-500 text-white':'border-2 border-slate-300'}">${l}</span>
-                                <span class="text-sm">${escapeHtml(q.options[l] || '')}</span>
+                                <span class="text-sm flex-1 min-w-0">${emSafeHtml(q.options[l] || '')}</span>
                               </div>
                             `).join('')}
                           </div>
@@ -30354,7 +30350,7 @@
                           <span class="px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800">Bài làm: ${escapeHtml(uaStr)}</span>
                           <span class="px-3 py-1 rounded-xl bg-emerald-100 text-emerald-800">Đáp án đúng: ${escapeHtml(ansStr)}</span>
                         </div>
-                        ${q.explanation ? `<div class="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 text-xs text-amber-950 dark:text-amber-100"><b>Hướng dẫn chi tiết:</b> ${escapeHtml(q.explanation)}</div>` : ''}
+                        ${q.explanation ? `<div class="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 text-xs text-amber-950 dark:text-amber-100"><b>Hướng dẫn chi tiết:</b> <div class="mt-1 em-katex-preview" style="min-height:auto">${emSafeHtml(q.explanation)}</div></div>` : ''}
                         ${lessons.length ? `<div class="text-xs font-bold text-indigo-700 dark:text-indigo-300"><i class="fa-solid fa-graduation-cap mr-1.5"></i>Gợi ý bài học lại: ${lessons.map(l=>typeof l==='string'?escapeHtml(l):escapeHtml(l.title||'')).join(', ')}</div>` : ''}
                         ${q.videoUrl ? `<a href="${escapeHtml(q.videoUrl)}" target="_blank" class="inline-flex items-center gap-1.5 text-xs font-extrabold text-violet-600 hover:underline"><i class="fa-solid fa-circle-play"></i>Xem video bài giảng</a>` : ''}
                       </div>
@@ -31936,14 +31932,14 @@
               const isSel = ua === l;
               return `<button type="button" onclick="emSelectMcqV8('${escapeHtml(String(q.id))}','${l}')" class="em-opt-card text-left flex items-center gap-3 p-3 rounded-xl border-2 ${isSel ? 'border-amber-500 bg-amber-100/80 dark:bg-amber-950/50' : 'border-amber-200/80 dark:border-slate-700 bg-white dark:bg-slate-900'}">
                 <span class="em-opt-badge ${isSel ? 'bg-amber-500 text-white' : 'bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200'}">${l}</span>
-                <span class="text-sm font-medium leading-snug">${escapeHtml(String(opts[l] ?? ''))}</span>
+                <span class="text-sm font-medium leading-snug flex-1 min-w-0">${emSafeHtml(String(opts[l] ?? ''))}</span>
               </button>`;
             }).join('')}</div>`;
           } else if (q.type === 'tf') {
             const curTf = (ua && typeof ua === 'object') ? ua : {};
             optsHtml = `<div class="space-y-2 mt-3">${['a','b','c','d'].map(k => `
               <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border border-amber-200 dark:border-slate-700 bg-amber-50/40 dark:bg-slate-800/40">
-                <span class="text-sm font-bold">Ý ${k.toUpperCase()}: ${escapeHtml(q.options?.[k] || '')}</span>
+                <span class="text-sm font-bold flex-1 min-w-0">Ý ${k.toUpperCase()}: ${emSafeHtml(q.options?.[k] || '')}</span>
                 <div class="flex gap-1.5">
                   <button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Đúng')" class="px-3 py-1 rounded-lg text-xs font-extrabold border ${curTf[k]==='Đúng'?'bg-emerald-600 text-white border-emerald-600':'bg-white dark:bg-slate-900 border-slate-300'}">Đúng</button>
                   <button type="button" onclick="emSetTfV8('${escapeHtml(String(q.id))}','${k}','Sai')" class="px-3 py-1 rounded-lg text-xs font-extrabold border ${curTf[k]==='Sai'?'bg-rose-600 text-white border-rose-600':'bg-white dark:bg-slate-900 border-slate-300'}">Sai</button>
@@ -31966,7 +31962,7 @@
                   <button type="button" onclick="emV14ReportQuestion(${idx+1})" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs" title="Báo lỗi câu hỏi"><i class="fa-solid fa-triangle-exclamation"></i></button>
                 </div>
               </div>
-              <div class="em-v16-allq-body text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line" style="font-size:${EM_V8_UI.zoom}em">${escapeHtml(q.content || q.label || ('Câu ' + (idx + 1)))}</div>
+              <div class="em-v16-allq-body em-katex-preview text-slate-800 dark:text-slate-100 leading-relaxed" style="font-size:${EM_V8_UI.zoom}em;min-height:auto">${emSafeHtml(q.content || q.label || ('Câu ' + (idx + 1)))}</div>
               ${emRenderRichMedia(q)}
               ${optsHtml}
             </div>
@@ -31977,8 +31973,8 @@
         const oldCard = mainCol.querySelector('.bg-white.rounded-3xl');
         if (oldCard) {
           oldCard.outerHTML = `<div class="space-y-4" id="em-v16-allq-list">${allHtml}</div>`;
-          if (typeof renderMathInElement === 'function') {
-            try { renderMathInElement(document.getElementById('em-v16-allq-list'), { delimiters: [{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}], throwOnError: false }); } catch (_) {}
+          if (typeof emRenderLatexIn === 'function') {
+            emRenderLatexIn(document.getElementById('em-v16-allq-list'));
           }
         }
       }
@@ -37112,7 +37108,34 @@ Tính tích phân $I = \int_0^1 x\,dx$.
       };
     }
 
+    // V30: Ensure Exam Room & Homework Room always run full V27 LaTeX engine (KaTeX macros, mhchem, makecell, TikZ)
+    if (typeof emRenderImage2ExamUI === 'function' && !emRenderImage2ExamUI._emV30LatexWrapped) {
+      const __origRenderImg2_v30 = emRenderImage2ExamUI;
+      const _v30Wrapped = function(container) {
+        const res = __origRenderImg2_v30.apply(this, arguments);
+        setTimeout(() => { if (container && typeof emRenderLatexIn === 'function') emRenderLatexIn(container); }, 40);
+        setTimeout(() => { if (container && typeof emRenderLatexIn === 'function') emRenderLatexIn(container); }, 250);
+        return res;
+      };
+      _v30Wrapped._emV30LatexWrapped = true;
+      emRenderImage2ExamUI = _v30Wrapped;
+    }
+
+    if (typeof emEnterReviewMode === 'function' && !emEnterReviewMode._emV30LatexWrapped) {
+      const __origReview_v30 = emEnterReviewMode;
+      const _v30RevWrapped = function(examId, subId) {
+        const res = __origReview_v30.apply(this, arguments);
+        setTimeout(() => { const m = document.getElementById('main-content'); if (m && typeof emRenderLatexIn === 'function') emRenderLatexIn(m); }, 60);
+        setTimeout(() => { const m = document.getElementById('main-content'); if (m && typeof emRenderLatexIn === 'function') emRenderLatexIn(m); }, 350);
+        return res;
+      };
+      _v30RevWrapped._emV30LatexWrapped = true;
+      emEnterReviewMode = _v30RevWrapped;
+    }
+
     Object.assign(window, {
+      emRenderImage2ExamUI,
+      emEnterReviewMode,
       emV27RenderFullLatex,
       emV27ParseSingleEx,
       emV27ParseExTestBatch,
